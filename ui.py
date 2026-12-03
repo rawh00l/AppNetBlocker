@@ -46,6 +46,7 @@ from PyQt6.QtWidgets import (
     QMenu,
     QMessageBox,
     QSystemTrayIcon,
+    QSizePolicy,
 )
 from PyQt6.QtGui import (
     QIcon,
@@ -55,6 +56,7 @@ from PyQt6.QtGui import (
     QBrush,
     QDesktopServices,
     QAction,
+    QFontMetrics,
 )
 
 import firewall
@@ -401,6 +403,32 @@ class StatusPill(QLabel):
 
 
 # ==============================================================================
+# Auto-Eliding Single-Line Label (Prevents Overflow When Resized Narrow)
+# ==============================================================================
+class ElidedLabel(QLabel):
+    """Single-line label that smoothly elides long text instead of pushing right-aligned controls off-screen."""
+
+    def __init__(self, text: str = "", parent=None):
+        super().__init__(text, parent)
+        self._full_text = text
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.setMinimumWidth(0)
+
+    def setText(self, text: str):
+        self._full_text = text or ""
+        super().setText(self._full_text)
+        self.update()
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        metrics = QFontMetrics(self.font())
+        elided = metrics.elidedText(self._full_text, Qt.TextElideMode.ElideRight, max(0, self.width()))
+        painter.setPen(self.palette().color(self.foregroundRole()))
+        painter.drawText(self.rect(), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, elided)
+        painter.end()
+
+
+# ==============================================================================
 # Application List Row Card
 # ==============================================================================
 class AppCard(QFrame):
@@ -437,14 +465,12 @@ class AppCard(QFrame):
         text_layout.setSpacing(1)
         text_layout.setContentsMargins(0, 2, 0, 2)
 
-        self.name_label = QLabel(self.app_info.name, self)
+        self.name_label = ElidedLabel(self.app_info.name, self)
         self.name_label.setObjectName("AppName")
         self.name_label.setToolTip(self.app_info.name)
 
         if self.app_info.exe_path:
             path_display = self.app_info.exe_path
-            if len(path_display) > 40:
-                path_display = "..." + path_display[-37:]
             tooltip_txt = self.app_info.exe_path
         elif self.app_info.package_family:
             dom_count = len(self.app_info.domains)
@@ -454,7 +480,7 @@ class AppCard(QFrame):
             path_display = "Application"
             tooltip_txt = self.app_info.name
 
-        self.path_label = QLabel(path_display, self)
+        self.path_label = ElidedLabel(path_display, self)
         self.path_label.setObjectName("AppPath")
         self.path_label.setToolTip(tooltip_txt)
 
@@ -463,9 +489,11 @@ class AppCard(QFrame):
         layout.addLayout(text_layout, stretch=1)
 
         self.status_pill = StatusPill(is_blocked=self.app_info.is_blocked, palette=self.palette, parent=self)
+        self.status_pill.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         layout.addWidget(self.status_pill)
 
         self.switch = IOSSwitch(parent=self, checked=not self.app_info.is_blocked, palette=self.palette)
+        self.switch.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.switch.toggled.connect(self._on_switch_toggled)
         layout.addWidget(self.switch)
 
@@ -692,7 +720,7 @@ class MainWindow(QMainWindow):
 
         self.setWindowTitle(f"{APP_NAME}")
         self.resize(456, 704)
-        self.setMinimumSize(420, 580)
+        self.setMinimumSize(360, 520)
 
         self.apps: List[AppInfo] = []
         self.card_widgets: Dict[str, AppCard] = {}
@@ -913,12 +941,14 @@ class MainWindow(QMainWindow):
         # 6. App Cards Scroll Area
         self.scroll_area = QScrollArea(container)
         self.scroll_area.setWidgetResizable(True)
+        self.scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.scroll_area.setFrameShape(QFrame.Shape.NoFrame)
 
         self.list_container = QWidget()
+        self.list_container.setMinimumWidth(0)
         self.list_container.setStyleSheet("background-color: transparent;")
         self.cards_layout = QVBoxLayout(self.list_container)
-        self.cards_layout.setContentsMargins(0, 0, 0, 0)
+        self.cards_layout.setContentsMargins(0, 0, 2, 0)
         self.cards_layout.setSpacing(6)
         self.cards_layout.addStretch()
 
@@ -954,6 +984,7 @@ class MainWindow(QMainWindow):
         # Scrollable settings body
         scroll = QScrollArea(container)
         scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
 
         body = QWidget()
