@@ -1,0 +1,49 @@
+name: Build & Verify AppNetBlocker
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install Dependencies
+        run: pip install -r requirements.txt
+      - name: Verify Modules & Smoke Test
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          python -c "import main, ui, scanner, firewall, elevation, themes, updater, settings_manager, legal_content, app_info_meta"
+      - name: Build Windows Executable
+        run: python build.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AppNetBlocker-Windows
+          path: dist/AppNetBlocker.exe
+
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - name: Build & Test Android APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AppNetBlocker-Android
+          path: android/app/build/outputs/apk/debug/app-debug.apk
