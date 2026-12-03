@@ -3,7 +3,7 @@ AppNetBlocker - Central Application Metadata & Constants
 """
 
 APP_NAME = "AppNetBlocker"
-APP_VERSION = "2.0.1"
+APP_VERSION = "2.0.2"
 APP_AUTHOR = "Rahul Patel (rawh00l)"
 APP_DESCRIPTION = (
     "Ultra-minimal cross-platform network firewall utility for instant "

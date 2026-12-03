@@ -1,5 +1,10 @@
 # Changelog
 
+## [2.0.2] - 2026-12-03
+### Changed & Fixed
+- **Android Launcher Name (`ANB`)**: Shortened Android launcher label to `ANB` so it renders cleanly without truncation on home screens and app drawers.
+- **Windows Responsive Layout**: Added `ElidedLabel` truncation and `ScrollBarAlwaysOff` clamping so right-side status pills and switches stay visible at all window widths.
+
 ## [2.0.1] - 2026-12-03
 ### Fixed (Android)
 - **Custom Launcher & Notification Icon**: Replaced default template assets with custom AppNetBlocker Shield + Toggle adaptive vector & mipmap PNG icons (`ic_launcher`, `ic_shield_notif`).
