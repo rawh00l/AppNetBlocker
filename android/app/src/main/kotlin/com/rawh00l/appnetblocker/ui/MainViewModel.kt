@@ -39,7 +39,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _uiState = MutableStateFlow(
         MainUiState(
-            firewallEnabled = prefs.isFirewallEnabled(),
+            firewallEnabled = FirewallVpnService.isRunning.value,
             themeKey = prefs.getThemeKey(),
             showSystemApps = prefs.isShowSystemApps(),
             autoCheckUpdates = prefs.isAutoCheckUpdates(),
@@ -48,9 +48,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
     init {
+        viewModelScope.launch {
+            FirewallVpnService.isRunning.collect { running ->
+                _uiState.update { it.copy(firewallEnabled = running) }
+            }
+        }
+        syncVpnStateOnResume()
         refreshApps()
         if (prefs.isAutoCheckUpdates()) {
             checkForUpdates(silent = true)
+        }
+    }
+
+    fun syncVpnStateOnResume() {
+        val app = getApplication<Application>()
+        val hasVpnConsent = VpnService.prepare(app) == null
+        val wantEnabled = prefs.isFirewallEnabled()
+        val running = FirewallVpnService.isRunning.value
+
+        if (wantEnabled && hasVpnConsent && !running) {
+            FirewallVpnService.startOrReload(app)
+        } else if (!hasVpnConsent && running) {
+            FirewallVpnService.stop(app)
+            prefs.setFirewallEnabled(false)
+            _uiState.update { it.copy(firewallEnabled = false) }
+        } else {
+            _uiState.update { it.copy(firewallEnabled = running && hasVpnConsent) }
         }
     }
 
@@ -76,24 +99,38 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleAppBlock(packageName: String, shouldBlock: Boolean) {
-        val updatedBlocked = prefs.setPackageBlocked(packageName, shouldBlock)
+        prefs.setPackageBlocked(packageName, shouldBlock)
+        val app = getApplication<Application>()
+        val hasVpnConsent = VpnService.prepare(app) == null
+
         _uiState.update { state ->
             state.copy(
-                apps = state.apps.map { app ->
-                    if (app.packageName == packageName) app.copy(isBlocked = shouldBlock) else app
+                apps = state.apps.map { item ->
+                    if (item.packageName == packageName) item.copy(isBlocked = shouldBlock) else item
                 },
-                statusMessage = if (shouldBlock) "App blocked via firewall rules" else "App network access restored",
+                statusMessage = if (shouldBlock) "App blocked via firewall" else "App network access restored",
             )
         }
 
-        if (_uiState.value.firewallEnabled) {
-            FirewallVpnService.startOrReload(getApplication())
-        } else if (shouldBlock && VpnService.prepare(getApplication()) == null) {
-            // If user already granted VPN permission earlier, activate shield seamlessly
+        if (hasVpnConsent && (FirewallVpnService.isRunning.value || shouldBlock)) {
             prefs.setFirewallEnabled(true)
-            _uiState.update { it.copy(firewallEnabled = true) }
-            FirewallVpnService.startOrReload(getApplication())
+            FirewallVpnService.startOrReload(app)
         }
+    }
+
+    fun grantVpnAndBlockApp(packageName: String) {
+        prefs.setPackageBlocked(packageName, true)
+        prefs.setFirewallEnabled(true)
+        _uiState.update { state ->
+            state.copy(
+                apps = state.apps.map { item ->
+                    if (item.packageName == packageName) item.copy(isBlocked = true) else item
+                },
+                firewallEnabled = true,
+                statusMessage = "Firewall shield enabled & app blocked",
+            )
+        }
+        FirewallVpnService.startOrReload(getApplication())
     }
 
     fun setFirewallEnabled(enabled: Boolean) {
@@ -119,7 +156,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 statusMessage = "Restored network access for all apps",
             )
         }
-        if (_uiState.value.firewallEnabled) {
+        if (FirewallVpnService.isRunning.value) {
             FirewallVpnService.startOrReload(getApplication())
         }
     }

@@ -23,8 +23,8 @@ Head to [**GitHub Releases**](https://github.com/rawh00l/AppNetBlocker/releases/
 
 | Platform | File | Requirements |
 |---|---|---|
-| **Windows 10 / 11 (x64)** | `AppNetBlocker-Windows-v2.0.0.exe` | Standalone `.exe` (auto-prompts UAC Admin) |
-| **Android 8.0+ (No Root)** | `AppNetBlocker-Android-v2.0.0.apk` | Signed APK (uses local `VpnService`, no root required) |
+| **Windows 10 / 11 (x64)** | `AppNetBlocker-Windows-v2.0.1.exe` | Standalone `.exe` (auto-prompts UAC Admin) |
+| **Android 8.0+ (No Root)** | `AppNetBlocker-Android-v2.0.1.apk` | Signed APK (uses local `VpnService`, no root required) |
 
 ---
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.0.1] - 2026-12-03
+### Fixed (Android)
+- **Custom Launcher & Notification Icon**: Replaced default template assets with custom AppNetBlocker Shield + Toggle adaptive vector & mipmap PNG icons (`ic_launcher`, `ic_shield_notif`).
+- **VPN Toggle Crash (`IllegalArgumentException: Bad address`)**: Replaced loopback DNS `127.0.0.1` in `VpnService.Builder.addDnsServer` with non-loopback local blackhole address `10.215.173.2` and wrapped IPv6 tunnel setup safely.
+- **Live Firewall State Sync**: Synchronized `FirewallVpnService.isRunning` directly with UI state and `MainActivity.onResume()` so blocked status always reflects actual active VPN enforcement.
+
 ## [2.0.0] - 2026-12-03
 ### Added
 - **Cross-Platform Android Companion (`android/`)**: Native Jetpack Compose rootless Android firewall powered by local `VpnService` packet isolation (`addAllowedApplication` mode so allowed apps run at full native speed).

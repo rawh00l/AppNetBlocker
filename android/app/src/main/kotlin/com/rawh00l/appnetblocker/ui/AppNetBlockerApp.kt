@@ -108,18 +108,17 @@ fun AppNetBlockerApp(
                     onSearchChange = { viewModel.onSearchChanged(it) },
                     onFilterSelect = { viewModel.onFilterSelected(it) },
                     onToggleApp = { pkg, block ->
-                        if (block && !state.firewallEnabled) {
+                        if (block) {
                             val prep = VpnService.prepare(context)
                             if (prep != null) {
                                 onRequestVpnPermission(prep) {
-                                    viewModel.setFirewallEnabled(true)
-                                    viewModel.toggleAppBlock(pkg, true)
+                                    viewModel.grantVpnAndBlockApp(pkg)
                                 }
                             } else {
                                 viewModel.toggleAppBlock(pkg, true)
                             }
                         } else {
-                            viewModel.toggleAppBlock(pkg, block)
+                            viewModel.toggleAppBlock(pkg, false)
                         }
                     },
                 )
