@@ -1,7 +1,9 @@
 package com.rawh00l.appnetblocker.data
 
+import com.rawh00l.appnetblocker.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -19,6 +21,7 @@ data class AndroidUpdateInfo(
 object UpdateChecker {
     const val GITHUB_REPO_URL = "https://github.com/rawh00l/AppNetBlocker"
     const val GITHUB_RELEASES_URL = "$GITHUB_REPO_URL/releases"
+    const val GITHUB_DOWNLOADS_URL = "$GITHUB_REPO_URL/blob/main/DOWNLOADS.md"
     private const val GITHUB_RELEASES_API = "https://api.github.com/repos/rawh00l/AppNetBlocker/releases/latest"
 
     fun parseVersion(version: String): List<Int> {
@@ -38,6 +41,32 @@ object UpdateChecker {
             if (a[i] < b[i]) return false
         }
         return false
+    }
+
+    private fun pickBestApkUrl(assets: JSONArray?): String {
+        if (assets == null) return ""
+        val variant = BuildConfig.BUILD_VARIANT.lowercase()
+        var armUrl = ""
+        var universalUrl = ""
+        var anyApkUrl = ""
+
+        for (i in 0 until assets.length()) {
+            val asset = assets.optJSONObject(i) ?: continue
+            val name = asset.optString("name", "")
+            val url = asset.optString("browser_download_url", "")
+            if (!name.endsWith(".apk", ignoreCase = true) || url.isEmpty()) continue
+
+            if (anyApkUrl.isEmpty()) anyApkUrl = url
+            val low = name.lowercase()
+            if ("arm" in low && armUrl.isEmpty()) armUrl = url
+            if ("universal" in low && universalUrl.isEmpty()) universalUrl = url
+        }
+
+        return if (variant == "arm") {
+            armUrl.ifEmpty { universalUrl.ifEmpty { anyApkUrl } }
+        } else {
+            universalUrl.ifEmpty { anyApkUrl }
+        }
     }
 
     suspend fun checkLatestRelease(currentVersion: String): AndroidUpdateInfo = withContext(Dispatchers.IO) {
@@ -76,19 +105,7 @@ object UpdateChecker {
             val latestClean = tagName.removePrefix("v").removePrefix("V")
             val htmlUrl = json.optString("html_url", GITHUB_RELEASES_URL)
             val notes = json.optString("body", "")
-
-            var apkUrl = ""
-            val assets = json.optJSONArray("assets")
-            if (assets != null) {
-                for (i in 0 until assets.length()) {
-                    val asset = assets.optJSONObject(i) ?: continue
-                    val name = asset.optString("name", "")
-                    if (name.endsWith(".apk", ignoreCase = true)) {
-                        apkUrl = asset.optString("browser_download_url", "")
-                        break
-                    }
-                }
-            }
+            val apkUrl = pickBestApkUrl(json.optJSONArray("assets"))
 
             AndroidUpdateInfo(
                 hasUpdate = isNewer(latestClean, currentVersion),

@@ -11,6 +11,7 @@ import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.util.Log
+import androidx.core.app.NotificationCompat
 import com.rawh00l.appnetblocker.MainActivity
 import com.rawh00l.appnetblocker.R
 import com.rawh00l.appnetblocker.data.PrefsManager
@@ -108,18 +109,16 @@ class FirewallVpnService : VpnService() {
                 "Firewall active • $blockedCount apps blocked"
             }
 
-            val notification = Notification.Builder(this, CHANNEL_ID)
-                .setContentTitle("AppNetBlocker")
+            val notification = NotificationCompat.Builder(this, CHANNEL_ID)
+                .setContentTitle("ANB Firewall")
                 .setContentText(statusText)
                 .setSmallIcon(R.drawable.ic_shield_notif)
                 .setOngoing(true)
                 .setContentIntent(openIntent)
                 .addAction(
-                    Notification.Action.Builder(
-                        null,
-                        "Turn Off",
-                        stopIntent
-                    ).build()
+                    0,
+                    "Turn Off",
+                    stopIntent
                 )
                 .build()
 

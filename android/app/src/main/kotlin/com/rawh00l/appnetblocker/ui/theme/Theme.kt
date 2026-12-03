@@ -1,5 +1,6 @@
 package com.rawh00l.appnetblocker.ui.theme
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -93,7 +94,8 @@ val LightPalette = NetBlockerColors(
 
 val LocalNetBlockerColors = staticCompositionLocalOf { ObsidianPalette }
 
-fun paletteFor(key: AppThemeKey): NetBlockerColors = when (key) {
+fun paletteFor(key: AppThemeKey, systemIsDark: Boolean): NetBlockerColors = when (key) {
+    AppThemeKey.SYSTEM -> if (systemIsDark) ObsidianPalette else LightPalette
     AppThemeKey.OBSIDIAN -> ObsidianPalette
     AppThemeKey.AMOLED -> AmoledPalette
     AppThemeKey.MIDNIGHT -> MidnightPalette
@@ -102,10 +104,11 @@ fun paletteFor(key: AppThemeKey): NetBlockerColors = when (key) {
 
 @Composable
 fun AppNetBlockerTheme(
-    themeKey: AppThemeKey = AppThemeKey.OBSIDIAN,
+    themeKey: AppThemeKey = AppThemeKey.SYSTEM,
     content: @Composable () -> Unit,
 ) {
-    val palette = paletteFor(themeKey)
+    val systemDark = isSystemInDarkTheme()
+    val palette = paletteFor(themeKey, systemDark)
     val scheme = if (palette.isDark) {
         darkColorScheme(
             primary = palette.accent,

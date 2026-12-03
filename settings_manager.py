@@ -1,17 +1,17 @@
 """
 AppNetBlocker - Persistent Settings Manager
-Stores user preferences (theme, auto-update, tray behavior) in %APPDATA%\\AppNetBlocker\\settings.json.
+Stores user preferences (theme, auto-update, tray behavior, last seen version)
+in %APPDATA%\\AppNetBlocker\\settings.json.
 """
 
 import os
 import json
 from dataclasses import dataclass, asdict
-from typing import Optional
 
 from app_info_meta import APP_NAME
 
 
-DEFAULT_THEME = "obsidian"
+DEFAULT_THEME = "system"
 
 
 @dataclass
@@ -21,6 +21,7 @@ class AppSettings:
     minimize_to_tray: bool = False
     confirm_restore_all: bool = True
     last_checked_version: str = ""
+    last_seen_version: str = ""
 
 
 def _get_settings_path() -> str:
@@ -48,6 +49,7 @@ def load_settings() -> AppSettings:
             minimize_to_tray=bool(raw.get("minimize_to_tray", defaults.minimize_to_tray)),
             confirm_restore_all=bool(raw.get("confirm_restore_all", defaults.confirm_restore_all)),
             last_checked_version=str(raw.get("last_checked_version", "")),
+            last_seen_version=str(raw.get("last_seen_version", "")),
         )
     except Exception:
         return defaults

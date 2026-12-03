@@ -1,5 +1,17 @@
 # Changelog
 
+All versions remain archived on [GitHub Releases](https://github.com/rawh00l/AppNetBlocker/releases).
+
+## [2.1.0] - 2026-12-03
+### Added
+- **System Theme Option**: Both Windows and Android now include a `System` theme option that automatically follows OS Light/Dark appearance.
+- **First-Run Post-Update "What's New" Dialog**: Automatically summarizes changes on the first launch after updating to a new version (and adds a `What's New` viewer inside Settings).
+- **Separate Android Universal & ARM-Only Flavors**:
+  - `ANB-Android-Universal-v2.1.0.apk`: Multi-ABI (`arm64-v8a`, `armeabi-v7a`, `x86`, `x86_64`) for emulators and older Android 7.0+ (`minSdk 24`) phones.
+  - `ANB-Android-ARM-v2.1.0.apk`: Dedicated lean ARM-only build (`arm64-v8a`, `armeabi-v7a`) for physical ARM phones.
+- **Structured Downloads & History Page (`DOWNLOADS.md`)**: Dedicated download sections and complete version history for Windows, Android Universal, and Android ARM.
+- **Smart APK Update Matching**: Android `UpdateChecker` automatically selects the `ARM` or `Universal` asset matching the installed flavor.
+
 ## [2.0.2] - 2026-12-03
 ### Changed & Fixed
 - **Android Launcher Name (`ANB`)**: Shortened Android launcher label to `ANB` so it renders cleanly without truncation on home screens and app drawers.
@@ -7,18 +19,16 @@
 
 ## [2.0.1] - 2026-12-03
 ### Fixed (Android)
-- **Custom Launcher & Notification Icon**: Replaced default template assets with custom AppNetBlocker Shield + Toggle adaptive vector & mipmap PNG icons (`ic_launcher`, `ic_shield_notif`).
-- **VPN Toggle Crash (`IllegalArgumentException: Bad address`)**: Replaced loopback DNS `127.0.0.1` in `VpnService.Builder.addDnsServer` with non-loopback local blackhole address `10.215.173.2` and wrapped IPv6 tunnel setup safely.
-- **Live Firewall State Sync**: Synchronized `FirewallVpnService.isRunning` directly with UI state and `MainActivity.onResume()` so blocked status always reflects actual active VPN enforcement.
+- **Custom Launcher & Notification Icon**: Added custom adaptive Shield + Toggle icons across all DPIs.
+- **VPN Toggle Crash (`IllegalArgumentException: Bad address`)**: Replaced loopback DNS `127.0.0.1` in `VpnService.Builder.addDnsServer` with `10.215.173.2` and safe IPv6 routing fallback.
+- **Live Firewall State Sync**: Synced `FirewallVpnService.isRunning` directly with UI state and `MainActivity.onResume()`.
 
 ## [2.0.0] - 2026-12-03
 ### Added
-- **Cross-Platform Android Companion (`android/`)**: Native Jetpack Compose rootless Android firewall powered by local `VpnService` packet isolation (`addAllowedApplication` mode so allowed apps run at full native speed).
-- **Theme Engine**: 4 curated themes on both Windows & Android (`Obsidian`, `AMOLED`, `Midnight`, `Light`) with native Windows titlebar adaptation.
-- **GitHub Releases Auto-Updater**: Silent startup version checks + in-app download progress and release changelog links.
-- **Settings, About, Privacy Policy & Terms of Service**: Dedicated System Settings preferences screen with 1-click **Restore All Blocked Apps**, Windows System Tray minimize option, and right-click rule/endpoint inspection.
-- **Universal Multi-Layer Windows Blocker**: Combines Windows Defender Firewall (`netsh` + `NetSecurity`), Store `PackageFamilyName` shield, local `hosts` DNS loopback redirection (`0.0.0.0`) + `DnsFlushResolverCache()` for Edge/Chrome PWAs (Instagram, Photoshop Web, etc.), and instant socket/process teardown.
+- **Cross-Platform Android Companion (`android/`)**: Native Jetpack Compose rootless Android firewall powered by local `VpnService`.
+- **Theme Engine & Auto-Updater**: 4 dark/light themes, GitHub Releases auto-updater, 1-click Restore All, System Tray support, and About / Privacy / Terms views.
+- **Universal Multi-Layer Windows Blocker**: Combines Defender Firewall, Store `PackageFamilyName` shield, PWA DNS loopback redirection, and socket/process teardown.
 
 ## [1.0.0] - 2026-10-01
 ### Added
-- Initial Windows PyQt6 release with animated iOS-style pill switches, Start Menu + Registry + Store app discovery, and Windows Defender Firewall blocking.
+- Initial Windows PyQt6 release with animated iOS pill switches and Windows Defender Firewall blocking.

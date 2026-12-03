@@ -1,10 +1,11 @@
 """
 AppNetBlocker - Curated Theme System
-Provides cohesive dark & light System Settings palettes for Windows Desktop UI.
+Provides cohesive dark, light, and Windows System-adaptive palettes for Desktop UI.
 """
 
+import sys
 from dataclasses import dataclass
-from typing import Dict
+from typing import Dict, List, Tuple
 
 
 @dataclass(frozen=True)
@@ -137,6 +138,37 @@ THEMES: Dict[str, ThemePalette] = {
     ),
 }
 
+THEME_OPTIONS: List[Tuple[str, str]] = [
+    ("system", "System"),
+    ("obsidian", "Obsidian"),
+    ("amoled", "AMOLED"),
+    ("midnight", "Midnight"),
+    ("light", "Light"),
+]
+
+
+def is_windows_dark_mode() -> bool:
+    """Reads Windows 10/11 AppsUseLightTheme registry key (0 = Dark, 1 = Light)."""
+    if sys.platform != "win32":
+        return True
+    try:
+        import winreg
+        key_path = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path) as key:
+            val, _ = winreg.QueryValueEx(key, "AppsUseLightTheme")
+            return int(val) == 0
+    except Exception:
+        return True
+
+
+def get_theme_label(theme_key: str) -> str:
+    for k, label in THEME_OPTIONS:
+        if k == theme_key:
+            return label
+    return "Obsidian"
+
 
 def get_theme(theme_key: str) -> ThemePalette:
+    if theme_key == "system":
+        return THEMES["obsidian"] if is_windows_dark_mode() else THEMES["light"]
     return THEMES.get(theme_key, THEMES["obsidian"])

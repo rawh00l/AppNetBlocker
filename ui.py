@@ -74,6 +74,8 @@ from app_info_meta import (
     APP_VERSION,
     GITHUB_REPO_URL,
     GITHUB_RELEASES_URL,
+    GITHUB_DOWNLOADS_URL,
+    WHATS_NEW_TEXT,
 )
 
 
@@ -737,9 +739,29 @@ class MainWindow(QMainWindow):
         # Initial asynchronous app scan
         self.trigger_refresh()
 
+        # Follow OS Dark/Light changes live when System theme is active
+        try:
+            QApplication.styleHints().colorSchemeChanged.connect(self._on_system_color_scheme_changed)
+        except Exception:
+            pass
+
+        # Show first-time post-update changelog once per version
+        QTimer.singleShot(450, self._show_whats_new_if_updated)
+
         # Silent update check on startup if enabled
         if self.settings.auto_check_updates:
             QTimer.singleShot(1600, lambda: self.check_for_updates(silent=True))
+
+    def _on_system_color_scheme_changed(self, _scheme=None):
+        if self.settings.theme == "system":
+            self.palette = themes.get_theme("system")
+            self._apply_theme(self.palette)
+
+    def _show_whats_new_if_updated(self):
+        if self.settings.last_seen_version != APP_VERSION:
+            self.settings.last_seen_version = APP_VERSION
+            settings_manager.save_settings(self.settings)
+            self._open_doc(f"What's New in v{APP_VERSION}", WHATS_NEW_TEXT)
 
     def _init_tray(self):
         """Configures minimalist system tray icon for quick hide/restore access."""
@@ -1004,8 +1026,8 @@ class MainWindow(QMainWindow):
         t_layout.setSpacing(4)
 
         self.theme_buttons: Dict[str, SegmentButton] = {}
-        for tkey, tpal in themes.THEMES.items():
-            btn = SegmentButton(tpal.label, self.palette, self.theme_card)
+        for tkey, tlabel in themes.THEME_OPTIONS:
+            btn = SegmentButton(tlabel, self.palette, self.theme_card)
             btn.clicked.connect(lambda _, k=tkey: self._select_theme(k))
             self.theme_buttons[tkey] = btn
             t_layout.addWidget(btn)
@@ -1081,11 +1103,7 @@ class MainWindow(QMainWindow):
 
         self.btn_view_release = QPushButton("Release Notes", self.update_action_row)
         self.btn_view_release.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_view_release.clicked.connect(
-            lambda: QDesktopServices.openUrl(
-                QUrl(self.latest_update_info.release_url if self.latest_update_info else GITHUB_RELEASES_URL)
-            )
-        )
+        self.btn_view_release.clicked.connect(self._on_view_release_notes)
         uar_layout.addWidget(self.btn_view_release)
         p_layout.addWidget(self.update_action_row)
 
@@ -1129,17 +1147,21 @@ class MainWindow(QMainWindow):
         lg_layout.setContentsMargins(10, 8, 10, 8)
         lg_layout.setSpacing(4)
 
+        self.btn_whats_new = QPushButton(f"What's New in v{APP_VERSION}", self.legal_card)
+        self.btn_downloads = QPushButton("Downloads & Release History", self.legal_card)
         self.btn_about = QPushButton("About AppNetBlocker", self.legal_card)
         self.btn_terms = QPushButton("Terms of Service", self.legal_card)
         self.btn_privacy = QPushButton("Privacy Policy", self.legal_card)
         self.btn_github = QPushButton("GitHub Repository (rawh00l/AppNetBlocker)", self.legal_card)
 
+        self.btn_whats_new.clicked.connect(lambda: self._open_doc(f"What's New in v{APP_VERSION}", WHATS_NEW_TEXT))
+        self.btn_downloads.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(GITHUB_DOWNLOADS_URL)))
         self.btn_about.clicked.connect(lambda: self._open_doc("About AppNetBlocker", legal_content.ABOUT_TEXT))
         self.btn_terms.clicked.connect(lambda: self._open_doc("Terms of Service", legal_content.TERMS_OF_SERVICE_TEXT))
         self.btn_privacy.clicked.connect(lambda: self._open_doc("Privacy Policy", legal_content.PRIVACY_POLICY_TEXT))
         self.btn_github.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(GITHUB_REPO_URL)))
 
-        for b in [self.btn_about, self.btn_terms, self.btn_privacy, self.btn_github]:
+        for b in [self.btn_whats_new, self.btn_downloads, self.btn_about, self.btn_terms, self.btn_privacy, self.btn_github]:
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             lg_layout.addWidget(b)
 
@@ -1157,7 +1179,7 @@ class MainWindow(QMainWindow):
         settings_manager.save_settings(self.settings)
         self.palette = themes.get_theme(theme_key)
         self._apply_theme(self.palette)
-        self.show_toast(f"Theme switched to {self.palette.label}", kind="info")
+        self.show_toast(f"Theme switched to {themes.get_theme_label(theme_key)}", kind="info")
 
     def _apply_theme(self, p: ThemePalette):
         set_windows_titlebar_theme(self, p.is_dark)
@@ -1383,7 +1405,7 @@ class MainWindow(QMainWindow):
                 color: {p.accent};
             }}
         """
-        for lb in [self.btn_about, self.btn_terms, self.btn_privacy, self.btn_github]:
+        for lb in [self.btn_whats_new, self.btn_downloads, self.btn_about, self.btn_terms, self.btn_privacy, self.btn_github]:
             lb.setStyleSheet(link_row_style)
 
         self.update_progress.setStyleSheet(f"""
@@ -1495,6 +1517,13 @@ class MainWindow(QMainWindow):
             self.banner_update.hide()
             if not silent:
                 self.show_toast(f"You are on the latest version (v{APP_VERSION}).", kind="success")
+
+    def _on_view_release_notes(self):
+        info = self.latest_update_info
+        if info and info.release_notes:
+            self._open_doc(f"Release Notes — v{info.latest_version}", info.release_notes)
+        else:
+            QDesktopServices.openUrl(QUrl(info.release_url if info else GITHUB_RELEASES_URL))
 
     def _on_download_update(self):
         if not self.latest_update_info or not self.latest_update_info.download_url:

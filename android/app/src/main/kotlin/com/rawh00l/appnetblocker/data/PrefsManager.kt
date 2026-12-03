@@ -3,15 +3,16 @@ package com.rawh00l.appnetblocker.data
 import android.content.Context
 import android.content.SharedPreferences
 
-enum class AppThemeKey(val id: String, val label: String, val isDark: Boolean) {
-    OBSIDIAN("obsidian", "Obsidian", true),
-    AMOLED("amoled", "AMOLED", true),
-    MIDNIGHT("midnight", "Midnight", true),
-    LIGHT("light", "Light", false);
+enum class AppThemeKey(val id: String, val label: String) {
+    SYSTEM("system", "System"),
+    OBSIDIAN("obsidian", "Obsidian"),
+    AMOLED("amoled", "AMOLED"),
+    MIDNIGHT("midnight", "Midnight"),
+    LIGHT("light", "Light");
 
     companion object {
         fun fromId(id: String?): AppThemeKey {
-            return entries.firstOrNull { it.id == id } ?: OBSIDIAN
+            return entries.firstOrNull { it.id == id } ?: SYSTEM
         }
     }
 }
@@ -45,7 +46,7 @@ class PrefsManager(context: Context) {
         prefs.edit().putBoolean(KEY_FIREWALL_ENABLED, enabled).apply()
     }
 
-    fun getThemeKey(): AppThemeKey = AppThemeKey.fromId(prefs.getString(KEY_THEME, AppThemeKey.OBSIDIAN.id))
+    fun getThemeKey(): AppThemeKey = AppThemeKey.fromId(prefs.getString(KEY_THEME, AppThemeKey.SYSTEM.id))
     fun setThemeKey(theme: AppThemeKey) {
         prefs.edit().putString(KEY_THEME, theme.id).apply()
     }
@@ -60,11 +61,17 @@ class PrefsManager(context: Context) {
         prefs.edit().putBoolean(KEY_AUTO_UPDATES, enabled).apply()
     }
 
+    fun getLastSeenVersion(): String = prefs.getString(KEY_LAST_SEEN_VERSION, "") ?: ""
+    fun setLastSeenVersion(version: String) {
+        prefs.edit().putString(KEY_LAST_SEEN_VERSION, version).apply()
+    }
+
     companion object {
         private const val KEY_BLOCKED_PACKAGES = "blocked_packages"
         private const val KEY_FIREWALL_ENABLED = "firewall_enabled"
         private const val KEY_THEME = "theme_key"
         private const val KEY_SHOW_SYSTEM = "show_system_apps"
         private const val KEY_AUTO_UPDATES = "auto_check_updates"
+        private const val KEY_LAST_SEEN_VERSION = "last_seen_version"
     }
 }

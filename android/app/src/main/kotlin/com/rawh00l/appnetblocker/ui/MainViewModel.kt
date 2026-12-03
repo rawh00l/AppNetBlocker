@@ -26,11 +26,12 @@ data class MainUiState(
     val searchQuery: String = "",
     val filterMode: AppFilterMode = AppFilterMode.ALL,
     val firewallEnabled: Boolean = false,
-    val themeKey: AppThemeKey = AppThemeKey.OBSIDIAN,
+    val themeKey: AppThemeKey = AppThemeKey.SYSTEM,
     val showSystemApps: Boolean = false,
     val autoCheckUpdates: Boolean = true,
     val isCheckingUpdates: Boolean = false,
     val updateInfo: AndroidUpdateInfo? = null,
+    val showWhatsNewDialog: Boolean = false,
     val statusMessage: String? = null,
 )
 
@@ -43,6 +44,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             themeKey = prefs.getThemeKey(),
             showSystemApps = prefs.isShowSystemApps(),
             autoCheckUpdates = prefs.isAutoCheckUpdates(),
+            showWhatsNewDialog = prefs.getLastSeenVersion() != BuildConfig.VERSION_NAME,
         )
     )
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
@@ -58,6 +60,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (prefs.isAutoCheckUpdates()) {
             checkForUpdates(silent = true)
         }
+    }
+
+    fun dismissWhatsNew() {
+        prefs.setLastSeenVersion(BuildConfig.VERSION_NAME)
+        _uiState.update { it.copy(showWhatsNewDialog = false) }
     }
 
     fun syncVpnStateOnResume() {

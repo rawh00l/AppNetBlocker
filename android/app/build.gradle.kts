@@ -10,10 +10,28 @@ android {
 
   defaultConfig {
     applicationId = "com.rawh00l.appnetblocker"
-    minSdk = 26
+    minSdk = 24
     targetSdk = 36
-    versionCode = 202
-    versionName = "2.0.2"
+    versionCode = 210
+    versionName = "2.1.0"
+  }
+
+  flavorDimensions += "abi"
+  productFlavors {
+    create("universal") {
+      dimension = "abi"
+      ndk {
+        abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+      }
+      buildConfigField("String", "BUILD_VARIANT", "\"universal\"")
+    }
+    create("arm") {
+      dimension = "abi"
+      ndk {
+        abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+      }
+      buildConfigField("String", "BUILD_VARIANT", "\"arm\"")
+    }
   }
 
   buildTypes {

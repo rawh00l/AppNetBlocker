@@ -164,7 +164,39 @@ fun AppNetBlockerApp(
                 }
             }
 
-            // Legal / About Modal
+            // First-run Post-Update "What's New" Modal
+            if (state.showWhatsNewDialog && docDialogTitle == null) {
+                AlertDialog(
+                    onDismissRequest = { viewModel.dismissWhatsNew() },
+                    containerColor = colors.bgSurface,
+                    titleContentColor = colors.textPrimary,
+                    textContentColor = colors.textSecondary,
+                    title = {
+                        Text(
+                            text = "What's New in v${BuildConfig.VERSION_NAME}",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 17.sp,
+                        )
+                    },
+                    text = {
+                        Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                            Text(
+                                text = LegalDocs.whatsNewText(BuildConfig.VERSION_NAME, BuildConfig.BUILD_VARIANT),
+                                fontSize = 12.5.sp,
+                                lineHeight = 18.sp,
+                                color = colors.textPrimary.copy(alpha = 0.90f),
+                            )
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { viewModel.dismissWhatsNew() }) {
+                            Text("Got It", color = colors.accent, fontWeight = FontWeight.Bold)
+                        }
+                    },
+                )
+            }
+
+            // Legal / About / Release Notes Modal
             if (docDialogTitle != null) {
                 AlertDialog(
                     onDismissRequest = { docDialogTitle = null },
@@ -546,25 +578,34 @@ private fun SettingsScreen(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            // Theme Selector
+            // Theme Selector (2 clean rows so all 5 options fit comfortably)
             SectionHeader("APPEARANCE & THEME")
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(40.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(colors.bgSurface)
                     .border(1.dp, colors.border, RoundedCornerShape(12.dp))
-                    .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    .padding(5.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                AppThemeKey.entries.forEach { key ->
-                    FilterSegment(
-                        label = key.label,
-                        selected = state.themeKey == key,
-                        onClick = { onSelectTheme(key) },
-                        modifier = Modifier.weight(1f),
-                    )
+                val themeRows = AppThemeKey.entries.chunked(3)
+                themeRows.forEach { rowItems ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(34.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        rowItems.forEach { key ->
+                            FilterSegment(
+                                label = key.label,
+                                selected = state.themeKey == key,
+                                onClick = { onSelectTheme(key) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
                 }
             }
 
@@ -630,21 +671,47 @@ private fun SettingsScreen(
                 val up = state.updateInfo
                 if (up != null && up.hasUpdate) {
                     val url = up.apkDownloadUrl.ifEmpty { up.releaseUrl }
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(9.dp))
-                            .background(colors.accent)
-                            .clickable { onDownloadUpdate(url) }
-                            .padding(vertical = 10.dp),
-                        contentAlignment = Alignment.Center,
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text(
-                            text = "Download Update (v${up.latestVersion})",
-                            color = Color.White,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(colors.accent)
+                                .clickable { onDownloadUpdate(url) }
+                                .padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "Download v${up.latestVersion}",
+                                color = Color.White,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(colors.segmentActiveBg)
+                                .clickable {
+                                    if (up.releaseNotes.isNotBlank()) {
+                                        onOpenDoc("Release Notes — v${up.latestVersion}", up.releaseNotes)
+                                    } else {
+                                        onOpenUrl(up.releaseUrl)
+                                    }
+                                }
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "Details",
+                                color = colors.textPrimary,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
                     }
                 }
             }
@@ -679,8 +746,14 @@ private fun SettingsScreen(
                     .border(1.dp, colors.border, RoundedCornerShape(13.dp))
                     .padding(horizontal = 6.dp, vertical = 6.dp),
             ) {
-                LegalRow("About AppNetBlocker") {
-                    onOpenDoc("About AppNetBlocker", LegalDocs.aboutText(BuildConfig.VERSION_NAME))
+                LegalRow("What's New (v${BuildConfig.VERSION_NAME})") {
+                    onOpenDoc("What's New in v${BuildConfig.VERSION_NAME}", LegalDocs.whatsNewText(BuildConfig.VERSION_NAME, BuildConfig.BUILD_VARIANT))
+                }
+                LegalRow("Downloads & Release History") {
+                    onOpenUrl(UpdateChecker.GITHUB_DOWNLOADS_URL)
+                }
+                LegalRow("About ANB (${BuildConfig.BUILD_VARIANT.uppercase()})") {
+                    onOpenDoc("About ANB", LegalDocs.aboutText(BuildConfig.VERSION_NAME, BuildConfig.BUILD_VARIANT))
                 }
                 LegalRow("Terms of Service") {
                     onOpenDoc("Terms of Service", LegalDocs.TERMS_OF_SERVICE)

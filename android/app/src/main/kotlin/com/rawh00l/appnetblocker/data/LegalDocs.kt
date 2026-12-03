@@ -1,14 +1,26 @@
 package com.rawh00l.appnetblocker.data
 
 object LegalDocs {
-    fun aboutText(version: String): String = """
-AppNetBlocker for Android v$version
+    fun whatsNewText(version: String, buildVariant: String): String = """
+What's New in ANB v$version (${buildVariant.uppercase()} Build)
+
+• System Theme Option: Added "System" theme mode that automatically matches Android's system Dark/Light appearance.
+• First-Run Update Notes: Automatically highlights what changed each time you update to a new release.
+• Universal & ARM-Only Releases:
+  - Universal APK supports Android 7.0+ (old 32-bit ARM phones, modern 64-bit ARM phones, and x86/x86_64 emulators).
+  - ARM-Only APK is a leaner build specifically for ARM smartphones.
+• Smart Update Matching: In-app update checker automatically selects the matching APK variant for your device.
+    """.trimIndent()
+
+    fun aboutText(version: String, buildVariant: String): String = """
+ANB (AppNetBlocker) for Android v$version [$buildVariant]
 
 Author: Rahul Patel (rawh00l)
 Repository: ${UpdateChecker.GITHUB_REPO_URL}
+Downloads & History: ${UpdateChecker.GITHUB_DOWNLOADS_URL}
 License: MIT License
 
-AppNetBlocker is an ultra-minimal rootless firewall utility designed in an iOS/macOS System Settings aesthetic.
+ANB is an ultra-minimal rootless firewall utility designed in an iOS/macOS System Settings aesthetic.
 
 How Rootless Blocking Works:
 • Uses Android's native VpnService API in allowlist mode strictly for blocked packages.
@@ -17,7 +29,7 @@ How Rootless Blocking Works:
     """.trimIndent()
 
     val PRIVACY_POLICY = """
-Privacy Policy — AppNetBlocker
+Privacy Policy — ANB (AppNetBlocker)
 Effective Date: December 2026
 
 1. Zero Data Collection & Local-Only Processing
@@ -34,7 +46,7 @@ Your theme selection, blocked app list, and preferences remain strictly inside p
     """.trimIndent()
 
     val TERMS_OF_SERVICE = """
-Terms of Service — AppNetBlocker
+Terms of Service — ANB (AppNetBlocker)
 Effective Date: December 2026
 
 1. Acceptance
