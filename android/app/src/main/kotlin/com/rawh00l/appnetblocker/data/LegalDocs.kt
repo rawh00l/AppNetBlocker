@@ -4,8 +4,8 @@ object LegalDocs {
     fun whatsNewText(version: String, buildVariant: String): String = """
 What's New in ANB v$version (${buildVariant.uppercase()} Build)
 
-• Cross-Platform v3.0.0 Alignment: Synced with Windows v3.0.0 release (Zero-UAC service architecture, native Windows installer, and silent COM automation).
-• System Theme & Auto-Updater: Full System Light/Dark auto-matching with smart Universal vs ARM APK release matching.
+• WCAG AA Light Mode & Contrast Upgrade: Improved Light Mode surface contrast, greens, reds, ambers, and muted label legibility across all screens.
+• Cross-Platform v3.1.0 Alignment: Synced with Windows v3.1.0 (Light Mode fix, minimal borderless 8dp UI, live sockets inspector, profile backups & slimmer 22 MB builds).
 • Local Rootless Blocking: Uses native Android VpnService completely on-device with zero remote servers or telemetry.
     """.trimIndent()
 

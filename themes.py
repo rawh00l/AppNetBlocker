@@ -1,6 +1,7 @@
 """
-AppNetBlocker - Curated Theme System
-Provides cohesive dark, light, and Windows System-adaptive palettes for Desktop UI.
+AppNetBlocker - Curated WCAG AA Theme System
+Provides high-contrast dark, light, and Windows System-adaptive palettes
+with surface layering tokens for borderless Apple System Settings aesthetics.
 """
 
 import sys
@@ -24,13 +25,18 @@ class ThemePalette:
     text_secondary: str
     text_muted: str
     accent: str
+    accent_hover: str
+    accent_bg: str
     green: str
+    green_bg: str
     red: str
+    red_bg: str
     amber: str
+    amber_bg: str
     switch_off_rgb: tuple
     switch_on_rgb: tuple
+    segment_track_bg: str
     segment_active_bg: str
-    segment_active_border: str
     scrollbar: str
     scrollbar_hover: str
 
@@ -41,50 +47,60 @@ THEMES: Dict[str, ThemePalette] = {
         label="Obsidian",
         is_dark=True,
         bg_window="#121214",
-        bg_surface="#1A1A1E",
-        bg_surface_hover="#212126",
-        bg_input="#1A1A1E",
-        bg_input_focus="#1E1E23",
-        border="#26262D",
-        border_hover="#33333C",
-        text_primary="#FFFFFF",
-        text_secondary="#8E8E93",
-        text_muted="#636366",
+        bg_surface="#1B1B1F",
+        bg_surface_hover="#242429",
+        bg_input="#1B1B1F",
+        bg_input_focus="#222228",
+        border="#2B2B32",
+        border_hover="#3C3C46",
+        text_primary="#F5F5F7",
+        text_secondary="#AEAEB2",  # >= 7.8:1 on #1B1B1F
+        text_muted="#8E8E93",      # >= 5.2:1 on #1B1B1F (WCAG AA)
         accent="#0A84FF",
+        accent_hover="#3399FF",
+        accent_bg="rgba(10, 132, 255, 0.16)",
         green="#34C759",
-        red="#FF453A",
-        amber="#FF9F0A",
-        switch_off_rgb=(51, 51, 56),
+        green_bg="rgba(52, 199, 89, 0.16)",
+        red="#FF5A52",
+        red_bg="rgba(255, 90, 82, 0.16)",
+        amber="#FFB340",
+        amber_bg="rgba(255, 179, 64, 0.16)",
+        switch_off_rgb=(54, 54, 60),
         switch_on_rgb=(52, 199, 89),
+        segment_track_bg="#18181C",
         segment_active_bg="#2E2E36",
-        segment_active_border="#3E3E48",
-        scrollbar="#2E2E36",
-        scrollbar_hover="#484852",
+        scrollbar="#32323A",
+        scrollbar_hover="#4A4A54",
     ),
     "amoled": ThemePalette(
         key="amoled",
         label="AMOLED",
         is_dark=True,
         bg_window="#000000",
-        bg_surface="#111114",
-        bg_surface_hover="#18181D",
-        bg_input="#111114",
-        bg_input_focus="#16161B",
-        border="#222228",
-        border_hover="#32323B",
+        bg_surface="#121215",
+        bg_surface_hover="#1C1C21",
+        bg_input="#121215",
+        bg_input_focus="#18181E",
+        border="#24242B",
+        border_hover="#383842",
         text_primary="#FFFFFF",
-        text_secondary="#98989F",
-        text_muted="#636366",
+        text_secondary="#AEAEB5",
+        text_muted="#8E8E96",
         accent="#0A84FF",
+        accent_hover="#3399FF",
+        accent_bg="rgba(10, 132, 255, 0.16)",
         green="#30D158",
-        red="#FF453A",
-        amber="#FF9F0A",
-        switch_off_rgb=(44, 44, 48),
+        green_bg="rgba(48, 209, 88, 0.16)",
+        red="#FF5A52",
+        red_bg="rgba(255, 90, 82, 0.16)",
+        amber="#FFB340",
+        amber_bg="rgba(255, 179, 64, 0.16)",
+        switch_off_rgb=(46, 46, 52),
         switch_on_rgb=(48, 209, 88),
-        segment_active_bg="#242429",
-        segment_active_border="#383842",
-        scrollbar="#27272E",
-        scrollbar_hover="#3F3F48",
+        segment_track_bg="#0F0F12",
+        segment_active_bg="#24242A",
+        scrollbar="#2A2A32",
+        scrollbar_hover="#44444F",
     ),
     "midnight": ThemePalette(
         key="midnight",
@@ -92,49 +108,59 @@ THEMES: Dict[str, ThemePalette] = {
         is_dark=True,
         bg_window="#0D1117",
         bg_surface="#161B22",
-        bg_surface_hover="#1C222B",
+        bg_surface_hover="#1F2630",
         bg_input="#161B22",
-        bg_input_focus="#1B222C",
-        border="#262E3A",
-        border_hover="#374252",
+        bg_input_focus="#1D242E",
+        border="#2A3340",
+        border_hover="#3C495B",
         text_primary="#F0F6FC",
-        text_secondary="#8B949E",
-        text_muted="#6E7681",
+        text_secondary="#A5B0BC",
+        text_muted="#8B949E",
         accent="#2F81F7",
+        accent_hover="#5298FA",
+        accent_bg="rgba(47, 129, 247, 0.18)",
         green="#3FB950",
-        red="#F85149",
-        amber="#D29922",
+        green_bg="rgba(63, 185, 80, 0.18)",
+        red="#FF6B63",
+        red_bg="rgba(255, 107, 99, 0.18)",
+        amber="#E3B341",
+        amber_bg="rgba(227, 179, 65, 0.18)",
         switch_off_rgb=(48, 54, 61),
         switch_on_rgb=(63, 185, 80),
+        segment_track_bg="#131820",
         segment_active_bg="#262F3B",
-        segment_active_border="#3A4758",
-        scrollbar="#2A323D",
-        scrollbar_hover="#414D5C",
+        scrollbar="#2C3542",
+        scrollbar_hover="#445265",
     ),
     "light": ThemePalette(
         key="light",
         label="Light",
         is_dark=False,
-        bg_window="#F2F2F7",
+        bg_window="#EFEFF4",          # Clean macOS/iOS light canvas contrast vs #FFFFFF cards
         bg_surface="#FFFFFF",
-        bg_surface_hover="#F8F8FA",
+        bg_surface_hover="#F7F7FA",
         bg_input="#FFFFFF",
         bg_input_focus="#FFFFFF",
-        border="#E2E2E8",
-        border_hover="#C7C7D1",
-        text_primary="#1C1C1E",
-        text_secondary="#6C6C70",
-        text_muted="#8E8E93",
-        accent="#007AFF",
-        green="#28CD41",
-        red="#FF3B30",
-        amber="#FF9500",
-        switch_off_rgb=(210, 210, 215),
-        switch_on_rgb=(40, 205, 65),
-        segment_active_bg="#E5E5EA",
-        segment_active_border="#D1D1D6",
-        scrollbar="#C7C7CC",
-        scrollbar_hover="#AEAEB2",
+        border="#D8D8DF",
+        border_hover="#B8B8C4",
+        text_primary="#141416",       # 18:1 on #FFFFFF
+        text_secondary="#48484E",     # 8.8:1 on #FFFFFF (WCAG AAA)
+        text_muted="#5C5C64",         # 6.3:1 on #FFFFFF (WCAG AA!)
+        accent="#0062CC",             # 5.9:1 with white text / on white surface
+        accent_hover="#0052AC",
+        accent_bg="rgba(0, 98, 204, 0.10)",
+        green="#157A32",              # 5.2:1 on light green tint
+        green_bg="rgba(21, 122, 50, 0.11)",
+        red="#C81E1E",                # 5.9:1 on light red tint
+        red_bg="rgba(200, 30, 30, 0.10)",
+        amber="#9A5400",              # 5.6:1 on light amber tint
+        amber_bg="rgba(154, 84, 0, 0.11)",
+        switch_off_rgb=(198, 198, 206),
+        switch_on_rgb=(40, 178, 72),
+        segment_track_bg="#E2E2EA",
+        segment_active_bg="#FFFFFF",
+        scrollbar="#C4C4CC",
+        scrollbar_hover="#9D9DA6",
     ),
 }
 
@@ -161,14 +187,16 @@ def is_windows_dark_mode() -> bool:
         return True
 
 
-def get_theme_label(theme_key: str) -> str:
-    for k, label in THEME_OPTIONS:
-        if k == theme_key:
-            return label
-    return "Obsidian"
-
-
-def get_theme(theme_key: str) -> ThemePalette:
-    if theme_key == "system":
+def get_theme(key: str) -> ThemePalette:
+    clean = (key or "").strip().lower()
+    if clean == "system":
         return THEMES["obsidian"] if is_windows_dark_mode() else THEMES["light"]
-    return THEMES.get(theme_key, THEMES["obsidian"])
+    return THEMES.get(clean, THEMES["obsidian"])
+
+
+def get_theme_label(key: str) -> str:
+    clean = (key or "").strip().lower()
+    if clean == "system":
+        resolved = "Dark" if is_windows_dark_mode() else "Light"
+        return f"System ({resolved})"
+    return get_theme(clean).label

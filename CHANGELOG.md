@@ -2,6 +2,17 @@
 
 All versions remain archived on [GitHub Releases](https://github.com/rawh00l/AppNetBlocker/releases).
 
+## [3.1.0] - 2026-12-14
+### Added, Fixed & Optimized
+- **Binary Size Reduction (-42% Portable / -70% Setup)**: Stripped unused `opengl32sw.dll`, `Qt6Pdf`, `Qt6Network`, `Qt6Svg`, `mfc140u.dll` (`Pythonwin`), and translations from the PyInstaller bundle (`38.16 MB -> 22.21 MB`) and replaced the double-PyQt setup wrapper with a native `.NET 4.x` Setup Wizard (`setup/SetupWizard.cs`, `75.19 MB -> 22.25 MB`).
+- **Light Mode & WCAG AA Contrast Fix**: Fixed `ElidedLabel` custom painting to track theme foreground colors reliably across Light ↔ Dark switching, eliminated stale OS dark-mode scroll/dialog backgrounds, and upgraded Light & Dark theme color tokens to meet >= 4.5:1 WCAG AA contrast.
+- **6-Rule Designer UI Refinement**: Surface shade layering on an 8dp/16dp grid (no nested borders), One Primary Action button hierarchy, Segmented Mode pills (`AccessSetupDialog`), collapsible `More Options` in Settings, contextual Empty States with `Clear Filter`, and non-color badge indicators (`● Active`, `✕ Blocked`, `✓ Service`).
+- **Public Launch Firewall Features**:
+  - **Live TCP/UDP Connection Inspector (`network_monitor.py`)**: Inspect active sockets & remote endpoints natively via `iphlpapi.dll` inside Rule Details.
+  - **Profile Export & Import (`JSON`)**: Back up and restore blocked application profiles cleanly across PCs.
+  - **Pause All Blocking**: Non-destructively allow all internet traffic temporarily without losing your saved block list.
+  - **Integrity Checksums (`SHA256SUMS.txt`)** & Keyboard Shortcuts (`Ctrl+F`, `F5`, `Esc`).
+
 ## [3.0.0] - 2026-12-14
 ### Added & Changed (Windows Standard Upgrade)
 - **Zero UAC on Launch (`AppNetBlockerSvc`)**: Built a lightweight native .NET 4.x Windows Background Service communicating over a local Named Pipe (`\\.\pipe\AppNetBlockerService`). Once granted 1-time permission, future app launches and firewall toggles require zero UAC prompts.

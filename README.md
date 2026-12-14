@@ -20,19 +20,19 @@ Cut or restore internet access for any installed desktop app, Windows Store pack
 
 ## Downloads & Version History
 
-All previous releases (`v2.0.0`, `v2.0.1`, `v2.0.2`, `v2.1.0`, `v3.0.0`) remain archived and downloadable on GitHub. Choose your target platform:
+All previous releases (`v2.0.0` – `v3.0.0`) remain archived and downloadable on GitHub. Choose your target platform:
 
 ### 1. Windows Desktop (`.exe`)
-- **Latest (`v3.0.0` Setup — Recommended)**: [AppNetBlocker-Setup-v3.0.0.exe](https://github.com/rawh00l/AppNetBlocker/releases/download/v3.0.0/AppNetBlocker-Setup-v3.0.0.exe) — Native installer (`Program Files`, **Installed Apps** entry, Start Menu, Uninstaller, and 1-time **Permanent Service** setup for **zero UAC on future launches**).
-- **Latest (`v3.0.0` Portable)**: [AppNetBlocker-Portable-v3.0.0.exe](https://github.com/rawh00l/AppNetBlocker/releases/download/v3.0.0/AppNetBlocker-Portable-v3.0.0.exe) — Standalone single-file executable (zero UAC popup on open; lets you choose Permanent Service or Temporary Access inside Settings).
-- **Full Windows History**: [View all Windows releases (v2.0.0 – v3.0.0)](DOWNLOADS.md#1-windows-desktop-exe)
+- **Latest (`v3.1.0` Setup — Recommended, ~22 MB)**: [AppNetBlocker-Setup-v3.1.0.exe](https://github.com/rawh00l/AppNetBlocker/releases/download/v3.1.0/AppNetBlocker-Setup-v3.1.0.exe) — Fast native installer (`Program Files`, **Installed Apps** entry, Start Menu, Uninstaller, and 1-time **Permanent Service** setup for **zero UAC on future launches**).
+- **Latest (`v3.1.0` Portable, ~22 MB)**: [AppNetBlocker-Portable-v3.1.0.exe](https://github.com/rawh00l/AppNetBlocker/releases/download/v3.1.0/AppNetBlocker-Portable-v3.1.0.exe) — Lightweight single-file executable (zero UAC popup on open; lets you choose Permanent Service or Temporary Access inside Settings).
+- **Full Windows History**: [View all Windows releases (v2.0.0 – v3.1.0)](DOWNLOADS.md#1-windows-desktop-exe)
 
 ### 2. Android Full Universal Build (`EMULATOR + ARM + OLD PHONES`)
-- **Latest (`v3.0.0`)**: [ANB-Android-Universal-v3.0.0.apk](https://github.com/rawh00l/AppNetBlocker/releases/download/v3.0.0/ANB-Android-Universal-v3.0.0.apk) — Android 7.0+ (API 24+), includes `arm64-v8a`, `armeabi-v7a`, `x86`, and `x86_64` (best for emulators & older Android phones).
-- **Full Universal History**: [View all Android Universal releases (v2.0.0 – v3.0.0)](DOWNLOADS.md#2-android--full-universal-build-emulator--arm--old-phones)
+- **Latest (`v3.1.0`)**: [ANB-Android-Universal-v3.1.0.apk](https://github.com/rawh00l/AppNetBlocker/releases/download/v3.1.0/ANB-Android-Universal-v3.1.0.apk) — Android 7.0+ (API 24+), includes `arm64-v8a`, `armeabi-v7a`, `x86`, and `x86_64` (best for emulators & older Android phones).
+- **Full Universal History**: [View all Android Universal releases (v2.0.0 – v3.1.0)](DOWNLOADS.md#2-android--full-universal-build-emulator--arm--old-phones)
 
 ### 3. Android ARM-Only Build (`arm64-v8a + armeabi-v7a` Phones)
-- **Latest (`v3.0.0`)**: [ANB-Android-ARM-v3.0.0.apk](https://github.com/rawh00l/AppNetBlocker/releases/download/v3.0.0/ANB-Android-ARM-v3.0.0.apk) — Android 7.0+ (API 24+), dedicated lean ARM phone build without emulator x86 libraries.
+- **Latest (`v3.1.0`)**: [ANB-Android-ARM-v3.1.0.apk](https://github.com/rawh00l/AppNetBlocker/releases/download/v3.1.0/ANB-Android-ARM-v3.1.0.apk) — Android 7.0+ (API 24+), dedicated lean ARM phone build without emulator x86 libraries.
 - **Full ARM History**: [View ARM-Only releases & archive](DOWNLOADS.md#3-android--arm-only-build-arm64-v8a--armeabi-v7a)
 
 ---

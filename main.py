@@ -90,6 +90,23 @@ def _handle_privileged_cli() -> int | None:
             QMessageBox.warning(None, f"{APP_NAME} Service", msg)
         return 0 if ok else 1
 
+    if "--finalize-install" in args:
+        if not elevation.is_admin():
+            return 1
+        app_exe = sys.executable if getattr(sys, "frozen", False) else ""
+        svc_exe = service_client.find_service_binary() or _resolve_resource("AppNetBlockerService.exe")
+        ico = _resolve_resource("app.ico")
+        perm = "--temp" not in args
+        desk = "--no-desktop" not in args
+        ok, _ = installer_utils.perform_install(
+            src_app_exe=app_exe,
+            src_service_exe=svc_exe,
+            src_icon=ico,
+            create_desktop_shortcut=desk,
+            install_permanent_service=perm,
+        )
+        return 0 if ok else 1
+
     if "--install-app-perm" in args:
         if not elevation.is_admin():
             return 0 if elevation.run_elevated_action("--install-app-perm", wait=True) else 1

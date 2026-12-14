@@ -6,7 +6,8 @@ in %APPDATA%\\AppNetBlocker\\settings.json.
 
 import os
 import json
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass, asdict, field
+from typing import List, Dict, Any
 
 from app_info_meta import APP_NAME
 
@@ -24,6 +25,8 @@ class AppSettings:
     last_seen_version: str = ""
     permission_mode_chosen: bool = False
     preferred_access_mode: str = "service"  # "service" | "temporary"
+    firewall_paused: bool = False
+    paused_snapshot: List[Dict[str, Any]] = field(default_factory=list)
 
 
 def _get_settings_path() -> str:
@@ -54,6 +57,8 @@ def load_settings() -> AppSettings:
             last_seen_version=str(raw.get("last_seen_version", "")),
             permission_mode_chosen=bool(raw.get("permission_mode_chosen", False)),
             preferred_access_mode=str(raw.get("preferred_access_mode", defaults.preferred_access_mode)),
+            firewall_paused=bool(raw.get("firewall_paused", False)),
+            paused_snapshot=list(raw.get("paused_snapshot", []) or []),
         )
     except Exception:
         return defaults
