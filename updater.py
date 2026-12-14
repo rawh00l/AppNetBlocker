@@ -61,12 +61,15 @@ def check_for_updates(current_version: str = APP_VERSION, timeout: float = 7.0) 
         download_url = ""
         asset_name = ""
         assets = payload.get("assets") or []
-        for asset in assets:
-            name = str(asset.get("name") or "")
-            if name.lower().endswith(".exe"):
-                download_url = str(asset.get("browser_download_url") or "")
-                asset_name = name
-                break
+        exe_assets = [a for a in assets if str(a.get("name") or "").lower().endswith(".exe")]
+        # Prefer Setup installer over Portable executable
+        preferred = next(
+            (a for a in exe_assets if "setup" in str(a.get("name") or "").lower()),
+            exe_assets[0] if exe_assets else None,
+        )
+        if preferred:
+            download_url = str(preferred.get("browser_download_url") or "")
+            asset_name = str(preferred.get("name") or "")
 
         has_update = parse_version(latest_clean) > parse_version(current_version)
         return UpdateInfo(

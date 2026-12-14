@@ -1,11 +1,9 @@
 """
-AppNetBlocker - Universal Network Controller
-Combines Windows Defender Firewall (netsh advfirewall & PowerShell NetSecurity)
-with DNS/Hosts Redirection (C:\\Windows\\System32\\drivers\\etc\\hosts) and active socket termination
-to provide a 100% universal block for ANY application on Windows:
- - Standard Win32 .exe desktop apps (Chrome, Firefox, Brave, Steam, Discord, Spotify, games, etc.)
- - Windows Store / UWP apps with dedicated binaries (WhatsApp, Apple Music, Xbox, etc.)
- - Edge / Chrome PWAs and Hosted Web Apps (Instagram, TikTok, Twitter/X, Photoshop Web, etc.)
+AppNetBlocker - Universal Network Controller (Zero PowerShell / Zero Console Popups)
+Routes operations either:
+  1. Silently via AppNetBlockerSvc Named Pipe (Permanent Mode - ZERO UAC prompts)
+  2. Directly via Native Windows COM (HNetCfg.FwPolicy2 + INetFwRule3) & Win32 APIs (Temporary Admin Mode)
+Zero powershell.exe, netsh.exe, taskkill.exe, or ipconfig.exe subprocesses are ever spawned.
 """
 
 import os
@@ -15,23 +13,28 @@ import stat
 import hashlib
 import ctypes
 from ctypes import wintypes
-import subprocess
 from typing import Set, Tuple, List, Dict, Optional
+
+try:
+    import pythoncom
+    import win32com.client
+    from win32com.client import gencache
+    HAS_COM = True
+except ImportError:
+    HAS_COM = False
+
+import service_client
 
 RULE_PREFIX = "AppNetBlocker"
 HOSTS_FILE_PATH = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), r"System32\drivers\etc\hosts")
 HOSTS_BLOCK_START = "# === AppNetBlocker Managed Blocklist Start ==="
 HOSTS_BLOCK_END = "# === AppNetBlocker Managed Blocklist End ==="
 
-
-def _get_silent_startupinfo() -> Optional[subprocess.STARTUPINFO]:
-    """Returns STARTUPINFO configured to hide console windows on Windows."""
-    if os.name == "nt":
-        startupinfo = subprocess.STARTUPINFO()
-        startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-        startupinfo.wShowWindow = 0  # SW_HIDE
-        return startupinfo
-    return None
+_NETFW_DIR_IN = 1
+_NETFW_DIR_OUT = 2
+_NETFW_ACTION_BLOCK = 0
+_NETFW_ACTION_ALLOW = 1
+_NETFW_PROFILES_ALL = 0x7FFFFFFF
 
 
 def get_app_hash(identifier: str) -> str:
@@ -45,87 +48,60 @@ def _clean_name(name: str) -> str:
     return (cleaned or "App")[:24]
 
 
-def _run_netsh_cmd(args: List[str]) -> Tuple[int, str, str]:
-    """Runs a netsh advfirewall command silently without console flash."""
-    cmd = ["netsh", "advfirewall", "firewall"] + args
-    startupinfo = _get_silent_startupinfo()
-
+def derive_package_sid(package_family: str) -> str:
+    """Derives the Windows AppContainer SID (S-1-15-2-...) natively via userenv.dll."""
+    if not package_family or sys.platform != "win32":
+        return ""
+    psid = ctypes.c_void_p()
+    sid_ptr = wintypes.LPWSTR()
     try:
-        proc = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            errors="replace",
-            startupinfo=startupinfo,
-            creationflags=subprocess.CREATE_NO_WINDOW if hasattr(subprocess, "CREATE_NO_WINDOW") else 0,
-            check=False,
-        )
-        return proc.returncode, proc.stdout, proc.stderr
-    except Exception as e:
-        return 1, "", str(e)
+        userenv = ctypes.windll.userenv
+        advapi32 = ctypes.windll.advapi32
+        kernel32 = ctypes.windll.kernel32
+        advapi32.ConvertSidToStringSidW.argtypes = [ctypes.c_void_p, ctypes.POINTER(wintypes.LPWSTR)]
+        advapi32.ConvertSidToStringSidW.restype = wintypes.BOOL
 
-
-def _run_powershell_cmd(ps_script: str) -> Tuple[int, str, str]:
-    """Runs a PowerShell command silently without console flash."""
-    cmd = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps_script]
-    startupinfo = _get_silent_startupinfo()
-
-    try:
-        proc = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            errors="replace",
-            startupinfo=startupinfo,
-            creationflags=subprocess.CREATE_NO_WINDOW if hasattr(subprocess, "CREATE_NO_WINDOW") else 0,
-            check=False,
-        )
-        return proc.returncode, proc.stdout, proc.stderr
-    except Exception as e:
-        return 1, "", str(e)
+        hr = userenv.DeriveAppContainerSidFromAppContainerName(package_family, ctypes.byref(psid))
+        if hr == 0 and psid.value:
+            if advapi32.ConvertSidToStringSidW(psid, ctypes.byref(sid_ptr)) and sid_ptr.value:
+                return str(sid_ptr.value)
+    except Exception:
+        pass
+    finally:
+        try:
+            if sid_ptr.value:
+                ctypes.windll.kernel32.LocalFree(sid_ptr)
+        except Exception:
+            pass
+        try:
+            if psid.value:
+                ctypes.windll.advapi32.FreeSid(psid)
+        except Exception:
+            pass
+    return ""
 
 
 def flush_dns_cache():
-    """Flushes the Windows DNS resolver cache immediately."""
-    # 1. High-speed native Win32 API call
+    """Flushes the Windows DNS resolver cache directly via native dnsapi.dll."""
     try:
         ctypes.windll.dnsapi.DnsFlushResolverCache()
     except Exception:
         pass
 
-    # 2. Asynchronous ipconfig /flushdns fallback
-    try:
-        subprocess.run(
-            ["ipconfig", "/flushdns"],
-            capture_output=True,
-            check=False,
-            startupinfo=_get_silent_startupinfo(),
-            creationflags=subprocess.CREATE_NO_WINDOW if hasattr(subprocess, "CREATE_NO_WINDOW") else 0,
-        )
-    except Exception:
-        pass
-
 
 def manage_hosts_block(app_hash: str, safe_name: str, domains: List[str], block: bool) -> bool:
-    """
-    Safely adds or removes domain blocks in C:\\Windows\\System32\\drivers\\etc\\hosts.
-    Preserves all existing user entries, handles read-only attributes, and flushes DNS.
-    """
+    """Safely adds or removes domain blocks in local Windows hosts file."""
     if not os.path.exists(HOSTS_FILE_PATH):
         return False
 
     try:
-        # Check permissions & remove read-only attribute if set
         try:
             os.chmod(HOSTS_FILE_PATH, stat.S_IWRITE)
         except Exception:
             pass
 
-        try:
-            with open(HOSTS_FILE_PATH, "r", encoding="utf-8", errors="replace") as f:
-                content = f.read()
-        except Exception:
-            return False
+        with open(HOSTS_FILE_PATH, "r", encoding="utf-8", errors="replace") as f:
+            content = f.read()
 
         start_idx = content.find(HOSTS_BLOCK_START)
         end_idx = content.find(HOSTS_BLOCK_END)
@@ -139,11 +115,9 @@ def manage_hosts_block(app_hash: str, safe_name: str, domains: List[str], block:
             managed = ""
             after = ""
 
-        # Remove any existing entry for this app hash
         pattern = rf"# \[app:{app_hash}:.*?\][\s\S]*?# \[/app:{app_hash}\]"
         managed = re.sub(pattern, "", managed, flags=re.DOTALL).strip()
 
-        # If blocking, add the domains
         if block and domains:
             valid_domains = [d.strip().lower() for d in domains if d.strip() and "." in d]
             if valid_domains:
@@ -151,7 +125,6 @@ def manage_hosts_block(app_hash: str, safe_name: str, domains: List[str], block:
                 app_chunk = f"# [app:{app_hash}:{safe_name}]\n{entries}\n# [/app:{app_hash}]"
                 managed = f"{managed}\n\n{app_chunk}".strip()
 
-        # Reconstruct hosts file
         if managed:
             new_content = f"{before}\n\n{HOSTS_BLOCK_START}\n{managed}\n{HOSTS_BLOCK_END}\n"
         else:
@@ -170,10 +143,7 @@ def manage_hosts_block(app_hash: str, safe_name: str, domains: List[str], block:
 
 
 def close_windows_by_title(title_keyword: str):
-    """
-    Enumerates top-level visible windows and posts WM_CLOSE to any window
-    matching title_keyword (e.g. 'Instagram', 'WhatsApp').
-    """
+    """Posts WM_CLOSE to visible top-level windows matching title_keyword."""
     if not title_keyword or len(title_keyword) < 3:
         return
     try:
@@ -187,8 +157,7 @@ def close_windows_by_title(title_keyword: str):
                 if length > 0:
                     buff = ctypes.create_unicode_buffer(length + 1)
                     user32.GetWindowTextW(hwnd, buff, length + 1)
-                    title = buff.value
-                    if low_key in title.lower():
+                    if low_key in buff.value.lower():
                         user32.PostMessageW(hwnd, WM_CLOSE, 0, 0)
             return True
 
@@ -196,6 +165,33 @@ def close_windows_by_title(title_keyword: str):
         user32.EnumWindows(cb, 0)
     except Exception:
         pass
+
+
+def _run_in_com(fn):
+    """Initializes COM, runs fn() in an isolated frame so all COM refs drop before CoUninitialize()."""
+    if not HAS_COM:
+        return None
+    co_init = False
+    try:
+        pythoncom.CoInitialize()
+        co_init = True
+        return fn()
+    finally:
+        if co_init:
+            try:
+                pythoncom.CoUninitialize()
+            except Exception:
+                pass
+
+
+def _kill_pid_win32(pid: int):
+    PROCESS_TERMINATE = 0x0001
+    handle = ctypes.windll.kernel32.OpenProcess(PROCESS_TERMINATE, False, int(pid))
+    if handle:
+        try:
+            ctypes.windll.kernel32.TerminateProcess(handle, 1)
+        finally:
+            ctypes.windll.kernel32.CloseHandle(handle)
 
 
 def terminate_app_processes(
@@ -206,55 +202,103 @@ def terminate_app_processes(
     pwa_app_id: str = "",
 ):
     """
-    Terminates active app instances, companion workers, PWA helper processes,
-    and closes open windows to sever persistent sockets immediately.
+    Terminates active instances & PWA workers natively via Win32_Process WMI + Win32 TerminateProcess.
+    Zero taskkill/powershell console popups.
     """
     try:
-        # 1. Kill primary executable and companion executables
-        all_exes = []
-        if exe_path and os.path.exists(exe_path):
-            all_exes.append(exe_path)
+        target_names: Set[str] = set()
+        if exe_path:
+            target_names.add(os.path.basename(exe_path).lower())
         if companion_exes:
             for ce in companion_exes:
-                if ce not in all_exes and os.path.exists(ce):
-                    all_exes.append(ce)
+                if ce:
+                    target_names.add(os.path.basename(ce).lower())
 
-        for ep in all_exes:
-            base_name = os.path.splitext(os.path.basename(ep))[0]
-            subprocess.run(
-                ["taskkill", "/F", "/IM", f"{base_name}.exe"],
-                capture_output=True,
-                check=False,
-                startupinfo=_get_silent_startupinfo(),
-                creationflags=subprocess.CREATE_NO_WINDOW if hasattr(subprocess, "CREATE_NO_WINDOW") else 0,
-            )
-
-        # 2. Kill PWA helper or process matching pwa_app_id
-        if pwa_app_id:
-            ps_kill_pwa = f"""
-            Get-CimInstance Win32_Process | Where-Object {{
-                $_.CommandLine -like '*{pwa_app_id}*'
-            }} | ForEach-Object {{
-                Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
-            }}
-            """
-            _run_powershell_cmd(ps_kill_pwa)
-
-        # 3. Kill by package family prefix
+        pkg_prefix = ""
         if package_family:
             pkg_prefix = package_family.split("_")[0].split(".")[-1].lower()
-            if len(pkg_prefix) > 2:
-                ps_kill_pkg = f"""
-                Get-Process | Where-Object {{ $_.ProcessName -like '*{pkg_prefix}*' }} | Stop-Process -Force -ErrorAction SilentlyContinue
-                """
-                _run_powershell_cmd(ps_kill_pkg)
 
-        # 4. Gracefully close active windows matching app title
+        def _query_and_kill():
+            wmi = win32com.client.GetObject("winmgmts:")
+            for proc in wmi.ExecQuery("SELECT ProcessId, Name, CommandLine, ExecutablePath FROM Win32_Process"):
+                try:
+                    pid = int(proc.ProcessId)
+                    if pid == os.getpid():
+                        continue
+                    pname = (proc.Name or "").lower()
+                    cmd = (proc.CommandLine or "").lower()
+                    ppath = (proc.ExecutablePath or "").lower()
+
+                    match = False
+                    if pname in target_names:
+                        match = True
+                    elif pwa_app_id and pwa_app_id.lower() in cmd:
+                        match = True
+                    elif len(pkg_prefix) > 2 and (pkg_prefix in pname or pkg_prefix in ppath):
+                        match = True
+
+                    if match:
+                        _kill_pid_win32(pid)
+                except Exception:
+                    continue
+
+        _run_in_com(_query_and_kill)
+
         if app_name and len(app_name) >= 3:
             close_windows_by_title(app_name)
-
     except Exception:
         pass
+
+
+def _ensure_netfw_typelib():
+    """Loads FirewallAPI.dll COM TypeLib so INetFwRule3 (LocalAppPackageId) is castable."""
+    try:
+        return gencache.EnsureModule("{58FBCF7C-E7A9-467C-80B3-FC65E8FCCA08}", 0, 1, 0)
+    except Exception:
+        return None
+
+
+def _get_rule_pkg_id(rule, fw_mod) -> str:
+    if fw_mod is not None:
+        try:
+            r3 = win32com.client.CastTo(rule, "INetFwRule3")
+            return (r3.LocalAppPackageId or "").strip()
+        except Exception:
+            pass
+    return ""
+
+
+def _toggle_allow_rules_com(rules_col, fw_mod, package_family: str, pkg_sid: str, safe_name: str, exe_path: str, enable: bool):
+    low_pkg = (package_family or "").lower()
+    low_safe = (safe_name or "").lower()
+    norm_exe = os.path.normcase(os.path.abspath(exe_path)) if exe_path else ""
+
+    for rule in rules_col:
+        try:
+            if int(rule.Action) != _NETFW_ACTION_ALLOW:
+                continue
+            rname = (rule.Name or "").strip()
+            if rname.startswith(RULE_PREFIX):
+                continue
+
+            rgroup = (rule.Grouping or "").lower()
+            rapp = (rule.ApplicationName or "").strip()
+            rpkg_sid = _get_rule_pkg_id(rule, fw_mod)
+
+            matched = False
+            if pkg_sid and rpkg_sid.lower() == pkg_sid.lower():
+                matched = True
+            elif low_pkg and low_pkg in rname.lower():
+                matched = True
+            elif len(low_safe) >= 3 and (low_safe in rgroup or low_safe in rname.lower()):
+                matched = True
+            elif norm_exe and rapp and os.path.normcase(os.path.abspath(os.path.expandvars(rapp))) == norm_exe:
+                matched = True
+
+            if matched:
+                rule.Enabled = bool(enable)
+        except Exception:
+            continue
 
 
 def block_app(
@@ -266,17 +310,34 @@ def block_app(
     pwa_app_id: str = "",
 ) -> Tuple[bool, str]:
     """
-    Universal multi-layer network blocker:
-    1. Layer 1 (DNS/Hosts): Routes service domains to 0.0.0.0 and flushes DNS.
-    2. Layer 2 (Firewall Exe): Adds Inbound/Outbound block rules for primary & companion executables.
-    3. Layer 3 (Firewall Package): Adds Inbound/Outbound block rules for PackageFamilyName & disables Allow rules.
-    4. Layer 4 (Socket/Process): Terminates active processes and closes app window.
+    Universal multi-layer blocker:
+      - Uses AppNetBlockerSvc Named Pipe if Permanent Service is active (zero UAC)
+      - Otherwise uses pure native COM + Win32 APIs (zero PowerShell/netsh popups)
     """
-    identifier = os.path.normcase(os.path.abspath(exe_path)) if exe_path else (f"pkg:{package_family.lower()}" if package_family else app_name.lower())
+    if service_client.is_service_available():
+        resp = service_client.send_command({
+            "cmd": "block_app",
+            "exe_path": exe_path or "",
+            "package_family": package_family or "",
+            "app_name": app_name or "",
+            "domains": domains or [],
+            "companion_exes": companion_exes or [],
+            "pwa_app_id": pwa_app_id or "",
+        }, timeout_ms=8000)
+        if resp is not None:
+            return bool(resp.get("ok")), str(resp.get("message") or "Operation completed.")
+
+    if not HAS_COM:
+        return False, "Windows COM subsystem unavailable."
+
+    identifier = (
+        os.path.normcase(os.path.abspath(exe_path))
+        if exe_path
+        else (f"pkg:{package_family.lower()}" if package_family else app_name.lower())
+    )
     app_hash = get_app_hash(identifier)
     safe_name = _clean_name(app_name)
 
-    # Pre-clean any previous rules for idempotency
     unblock_app(
         exe_path=exe_path,
         package_family=package_family,
@@ -287,62 +348,65 @@ def block_app(
     )
 
     success_any = False
-    errors = []
+    errors: List[str] = []
 
-    # 1. Hosts block
     if domains:
-        h_ok = manage_hosts_block(app_hash, safe_name, domains, block=True)
-        if h_ok:
+        if manage_hosts_block(app_hash, safe_name, domains, block=True):
             success_any = True
 
-    # 2. PackageFamily block
-    if package_family:
-        rule_out_pkg = f"{RULE_PREFIX}-Out-{safe_name}-Pkg-{app_hash}"
-        rule_in_pkg = f"{RULE_PREFIX}-In-{safe_name}-Pkg-{app_hash}"
-        ps_block_code = f"""
-        # Disable existing Allow rules
-        Get-NetFirewallRule | Where-Object {{
-            ($_.PackageFamilyName -eq '{package_family}' -or $_.Group -like '*{safe_name}*' -or $_.DisplayGroup -like '*{safe_name}*' -or $_.DisplayName -like '*{safe_name}*') -and $_.Action -eq 'Allow'
-        }} | Disable-NetFirewallRule -ErrorAction SilentlyContinue | Out-Null
+    def _apply_block_com():
+        nonlocal success_any
+        fw_mod = _ensure_netfw_typelib()
+        policy = win32com.client.Dispatch("HNetCfg.FwPolicy2")
+        rules_col = policy.Rules
+        if package_family:
+            pkg_sid = derive_package_sid(package_family)
+            _toggle_allow_rules_com(rules_col, fw_mod, package_family, pkg_sid, safe_name, exe_path, enable=False)
+            if pkg_sid:
+                for direction, label in [(_NETFW_DIR_OUT, "Out"), (_NETFW_DIR_IN, "In")]:
+                    try:
+                        rule = win32com.client.Dispatch("HNetCfg.FWRule")
+                        if fw_mod is not None:
+                            rule = win32com.client.CastTo(rule, "INetFwRule3")
+                        rule.Name = f"{RULE_PREFIX}-{label}-{safe_name}-Pkg-{app_hash}"
+                        rule.LocalAppPackageId = pkg_sid
+                        rule.Direction = direction
+                        rule.Action = _NETFW_ACTION_BLOCK
+                        rule.Profiles = _NETFW_PROFILES_ALL
+                        rule.Enabled = True
+                        rules_col.Add(rule)
+                        success_any = True
+                    except Exception as e:
+                        errors.append(str(e))
 
-        # Add Block rules
-        New-NetFirewallRule -Name '{rule_out_pkg}' -DisplayName '{rule_out_pkg}' -Direction Outbound -Action Block -PackageFamilyName '{package_family}' -Enabled True -Profile Any -ErrorAction SilentlyContinue | Out-Null
-        New-NetFirewallRule -Name '{rule_in_pkg}' -DisplayName '{rule_in_pkg}' -Direction Inbound -Action Block -PackageFamilyName '{package_family}' -Enabled True -Profile Any -ErrorAction SilentlyContinue | Out-Null
-        """
-        rc, _, err = _run_powershell_cmd(ps_block_code)
-        if rc == 0:
-            success_any = True
-        elif err:
-            errors.append(err.strip())
+        all_exes: List[Tuple[str, str]] = []
+        if exe_path and os.path.exists(exe_path):
+            all_exes.append((exe_path, app_hash))
+        if companion_exes:
+            for ce in companion_exes:
+                if ce and os.path.exists(ce) and ce != exe_path:
+                    all_exes.append((ce, get_app_hash(os.path.normcase(os.path.abspath(ce)))))
 
-    # 3. Executable block (primary + companions)
-    all_exes = []
-    if exe_path and os.path.exists(exe_path):
-        all_exes.append((exe_path, app_hash))
-    if companion_exes:
-        for ce in companion_exes:
-            if ce and os.path.exists(ce) and ce != exe_path:
-                c_hash = get_app_hash(os.path.normcase(os.path.abspath(ce)))
-                all_exes.append((ce, c_hash))
+        for target_exe, h in all_exes:
+            for direction, label in [(_NETFW_DIR_OUT, "Out"), (_NETFW_DIR_IN, "In")]:
+                try:
+                    rule = win32com.client.Dispatch("HNetCfg.FWRule")
+                    rule.Name = f"{RULE_PREFIX} - {label} - {safe_name} [exe-{h}]"
+                    rule.ApplicationName = target_exe
+                    rule.Direction = direction
+                    rule.Action = _NETFW_ACTION_BLOCK
+                    rule.Profiles = _NETFW_PROFILES_ALL
+                    rule.Enabled = True
+                    rules_col.Add(rule)
+                    success_any = True
+                except Exception as e:
+                    errors.append(str(e))
 
-    for target_exe, h in all_exes:
-        r_out = f"{RULE_PREFIX} - Out - {safe_name} [exe-{h}]"
-        r_in = f"{RULE_PREFIX} - In - {safe_name} [exe-{h}]"
+    try:
+        _run_in_com(_apply_block_com)
+    except Exception as e:
+        errors.append(str(e))
 
-        rc_out, out_out, err_out = _run_netsh_cmd([
-            "add", "rule", f"name={r_out}", "dir=out", "action=block",
-            f"program={target_exe}", "enable=yes", "profile=any"
-        ])
-        rc_in, out_in, err_in = _run_netsh_cmd([
-            "add", "rule", f"name={r_in}", "dir=in", "action=block",
-            f"program={target_exe}", "enable=yes", "profile=any"
-        ])
-        if rc_out == 0 or rc_in == 0:
-            success_any = True
-        else:
-            errors.append(f"{err_out} {err_in}".strip())
-
-    # 4. Terminate active processes and sever lingering sockets
     terminate_app_processes(
         exe_path=exe_path,
         package_family=package_family,
@@ -354,11 +418,10 @@ def block_app(
     if success_any:
         return True, "Traffic blocked successfully."
 
-    combined_err = " ".join(errors)
-    if any(w in combined_err.lower() for w in ["elevation", "administrator", "access is denied"]):
-        return False, "Administrator elevation required to update Windows Firewall."
-
-    return False, f"Failed to block traffic: {combined_err or 'Unknown error'}"
+    combined = " ".join(errors)
+    if any(w in combined.lower() for w in ["access is denied", "unauthorized", "elevation", "-2147024891", "0x80070005"]):
+        return False, "Permission required: Enable Permanent Service or Elevate temporarily."
+    return False, f"Failed to block traffic: {combined or 'Unknown error'}"
 
 
 def unblock_app(
@@ -369,138 +432,124 @@ def unblock_app(
     companion_exes: Optional[List[str]] = None,
     pwa_app_id: str = "",
 ) -> Tuple[bool, str]:
-    """
-    Restores network access:
-    1. Removes domain blocks from hosts file and flushes DNS.
-    2. Removes netsh firewall rules for primary and companion executables.
-    3. Removes NetFirewallRules for package family.
-    4. Re-enables native Allow rules.
-    """
-    identifier = os.path.normcase(os.path.abspath(exe_path)) if exe_path else (f"pkg:{package_family.lower()}" if package_family else app_name.lower())
+    """Restores network access via Permanent Service Pipe or pure COM."""
+    if service_client.is_service_available():
+        resp = service_client.send_command({
+            "cmd": "unblock_app",
+            "exe_path": exe_path or "",
+            "package_family": package_family or "",
+            "app_name": app_name or "",
+            "companion_exes": companion_exes or [],
+        }, timeout_ms=8000)
+        if resp is not None:
+            return bool(resp.get("ok")), str(resp.get("message") or "Network access restored.")
+
+    identifier = (
+        os.path.normcase(os.path.abspath(exe_path))
+        if exe_path
+        else (f"pkg:{package_family.lower()}" if package_family else app_name.lower())
+    )
     app_hash = get_app_hash(identifier)
     safe_name = _clean_name(app_name)
 
-    # 1. Hosts unblock
     manage_hosts_block(app_hash, safe_name, domains=[], block=False)
 
-    # 2. Netsh rules deletion
-    all_hashes = [app_hash]
+    all_hashes = {app_hash}
     if companion_exes:
         for ce in companion_exes:
             if ce:
-                all_hashes.append(get_app_hash(os.path.normcase(os.path.abspath(ce))))
+                all_hashes.add(get_app_hash(os.path.normcase(os.path.abspath(ce))))
 
-    for h in all_hashes:
-        rule_out = f"{RULE_PREFIX} - Out - {safe_name} [exe-{h}]"
-        rule_in = f"{RULE_PREFIX} - In - {safe_name} [exe-{h}]"
-        _run_netsh_cmd(["delete", "rule", f"name={rule_out}"])
-        _run_netsh_cmd(["delete", "rule", f"name={rule_in}"])
+    if not HAS_COM:
+        return False, "Windows COM subsystem unavailable."
 
-    # 3. PowerShell unblock & re-enable Allow rules
-    ps_unblock = f"""
-    # Remove block rules matching any of the hashes
-    Remove-NetFirewallRule -Name '*{app_hash}*' -ErrorAction SilentlyContinue | Out-Null
-    Remove-NetFirewallRule -DisplayName '*{app_hash}*' -ErrorAction SilentlyContinue | Out-Null
+    def _unblock_com():
+        fw_mod = _ensure_netfw_typelib()
+        policy = win32com.client.Dispatch("HNetCfg.FwPolicy2")
+        rules_col = policy.Rules
 
-    # Re-enable original Allow rules for package
-    if ('{package_family}') {{
-        Get-NetFirewallRule | Where-Object {{
-            ($_.PackageFamilyName -eq '{package_family}' -or $_.Group -like '*{safe_name}*' -or $_.DisplayGroup -like '*{safe_name}*' -or $_.DisplayName -like '*{safe_name}*') -and $_.Action -eq 'Allow'
-        }} | Enable-NetFirewallRule -ErrorAction SilentlyContinue | Out-Null
-    }}
+        to_remove = []
+        for rule in rules_col:
+            rname = (rule.Name or "").strip()
+            if rname.startswith(RULE_PREFIX) and any(h in rname for h in all_hashes):
+                to_remove.append(rname)
 
-    # Re-enable original Allow rules for executable
-    if ('{exe_path}') {{
-        Get-NetFirewallRule | Where-Object {{
-            $_.Program -eq '{exe_path}' -and $_.Action -eq 'Allow'
-        }} | Enable-NetFirewallRule -ErrorAction SilentlyContinue | Out-Null
-    }}
-    """
-    _run_powershell_cmd(ps_unblock)
+        for rname in to_remove:
+            try:
+                rules_col.Remove(rname)
+            except Exception:
+                pass
 
-    return True, "Network access restored."
+        pkg_sid = derive_package_sid(package_family) if package_family else ""
+        if package_family or exe_path:
+            _toggle_allow_rules_com(rules_col, fw_mod, package_family, pkg_sid, safe_name, exe_path, enable=True)
 
-
-def parse_all_rules() -> List[Dict[str, str]]:
-    """Parses all rules from Windows Firewall with full details."""
-    code, stdout, _ = _run_netsh_cmd(["show", "rule", "name=all", "verbose"])
-    if code != 0 or not stdout:
-        return []
-
-    rules: List[Dict[str, str]] = []
-    current: Dict[str, str] = {}
-
-    for raw_line in stdout.splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("---") or line.startswith("Ok."):
-            continue
-        if ":" in line:
-            parts = line.split(":", 1)
-            k = parts[0].strip()
-            v = parts[1].strip()
-            if k == "Rule Name":
-                if current and "Rule Name" in current:
-                    rules.append(current)
-                current = {"Rule Name": v}
-            elif current:
-                current[k] = v
-
-    if current and "Rule Name" in current:
-        rules.append(current)
-
-    return rules
+    try:
+        _run_in_com(_unblock_com)
+        return True, "Network access restored."
+    except Exception as e:
+        err = str(e)
+        if any(w in err.lower() for w in ["access is denied", "-2147024891", "0x80070005"]):
+            return False, "Permission required: Enable Permanent Service or Elevate temporarily."
+        return False, f"Failed to restore access: {err}"
 
 
 def sync_firewall_state() -> Dict[str, any]:
     """
-    Queries Windows Firewall and Windows Hosts to synchronize blocked state.
-    Returns:
-      {
-        "blocked_paths": set of normalized paths with active block rules,
-        "blocked_hashes": set of hashes with active block rules or host entries,
-        "disabled_pkgs": set of package family names with disabled allow rules,
-        "managed_rules": list of rules created by AppNetBlocker,
-        "total_rules": int
-      }
+    Queries Windows Firewall & hosts state instantaneously without PowerShell/netsh.
+    Uses Service Pipe if available, else direct HNetCfg.FwPolicy2 COM.
     """
-    rules = parse_all_rules()
+    if service_client.is_service_available():
+        resp = service_client.send_command({"cmd": "sync_state"}, timeout_ms=5000)
+        if resp and resp.get("ok"):
+            return {
+                "blocked_paths": set(resp.get("blocked_paths", [])),
+                "blocked_hashes": set(resp.get("blocked_hashes", [])),
+                "disabled_sids": set(s.lower() for s in resp.get("disabled_sids", [])),
+                "disabled_pkgs": set(),
+                "total_rules": int(resp.get("total_rules", 0)),
+            }
+
     blocked_paths: Set[str] = set()
     blocked_hashes: Set[str] = set()
-    managed_rules: List[Dict[str, str]] = []
-
+    disabled_sids: Set[str] = set()
+    total_rules = 0
     hash_pattern = re.compile(r"([a-f0-9]{8})")
 
-    for rule in rules:
-        rule_name = rule.get("Rule Name", "")
-        action = rule.get("Action", "").lower()
-        enabled = rule.get("Enabled", "").lower()
-        prog = rule.get("Program", "")
+    def _sync_com():
+        nonlocal total_rules
+        fw_mod = _ensure_netfw_typelib()
+        policy = win32com.client.Dispatch("HNetCfg.FwPolicy2")
+        rules_col = policy.Rules
+        for rule in rules_col:
+            total_rules += 1
+            try:
+                rname = (rule.Name or "").strip()
+                action = int(rule.Action)
+                enabled = bool(rule.Enabled)
+                prog = (rule.ApplicationName or "").strip()
 
-        is_managed = rule_name.startswith(RULE_PREFIX)
-        if is_managed:
-            managed_rules.append(rule)
-            m = hash_pattern.search(rule_name)
-            if m:
-                blocked_hashes.add(m.group(1))
+                if rname.startswith(RULE_PREFIX):
+                    m = hash_pattern.search(rname)
+                    if m:
+                        blocked_hashes.add(m.group(1))
 
-        if action == "block" and enabled == "yes":
-            if prog and prog.lower() != "any":
-                resolved = os.path.normcase(os.path.abspath(os.path.expandvars(prog)))
-                blocked_paths.add(resolved)
+                if action == _NETFW_ACTION_BLOCK and enabled and prog and prog.lower() != "any":
+                    resolved = os.path.normcase(os.path.abspath(os.path.expandvars(prog)))
+                    blocked_paths.add(resolved)
 
-    # Check for disabled Allow rules via PowerShell
-    disabled_pkgs: Set[str] = set()
+                if action == _NETFW_ACTION_ALLOW and not enabled:
+                    sid = _get_rule_pkg_id(rule, fw_mod)
+                    if sid:
+                        disabled_sids.add(sid.lower())
+            except Exception:
+                continue
+
     try:
-        ps_check = "Get-NetFirewallRule | Where-Object { $_.Action -eq 'Allow' -and $_.Enabled -eq $false -and $_.PackageFamilyName } | Select-Object -ExpandProperty PackageFamilyName"
-        rc, out, _ = _run_powershell_cmd(ps_check)
-        if rc == 0 and out:
-            for line in out.splitlines():
-                if line.strip():
-                    disabled_pkgs.add(line.strip().lower())
+        _run_in_com(_sync_com)
     except Exception:
         pass
 
-    # Check hosts file for managed app blocks
     try:
         if os.path.exists(HOSTS_FILE_PATH):
             with open(HOSTS_FILE_PATH, "r", encoding="utf-8", errors="replace") as f:
@@ -513,9 +562,9 @@ def sync_firewall_state() -> Dict[str, any]:
     return {
         "blocked_paths": blocked_paths,
         "blocked_hashes": blocked_hashes,
-        "disabled_pkgs": disabled_pkgs,
-        "managed_rules": managed_rules,
-        "total_rules": len(rules),
+        "disabled_sids": disabled_sids,
+        "disabled_pkgs": set(),
+        "total_rules": total_rules,
     }
 
 
@@ -527,17 +576,19 @@ def is_app_blocked(identifier: str, exe_path: str = "", package_family: str = ""
     blocked_hashes = sync_data.get("blocked_hashes", set())
     blocked_paths = sync_data.get("blocked_paths", set())
     disabled_pkgs = sync_data.get("disabled_pkgs", set())
+    disabled_sids = sync_data.get("disabled_sids", set())
 
-    # Check by hash
     app_hash = get_app_hash(identifier)
     if app_hash in blocked_hashes:
         return True
 
-    # Check by package family if its Allow rule is disabled
-    if package_family and package_family.lower() in disabled_pkgs:
-        return True
+    if package_family:
+        if package_family.lower() in disabled_pkgs:
+            return True
+        sid = derive_package_sid(package_family)
+        if sid and sid.lower() in disabled_sids:
+            return True
 
-    # Check by exe path
     if exe_path:
         norm_path = os.path.normcase(os.path.abspath(exe_path))
         if norm_path in blocked_paths:
@@ -547,12 +598,13 @@ def is_app_blocked(identifier: str, exe_path: str = "", package_family: str = ""
 
 
 def unblock_all_managed() -> Tuple[bool, str]:
-    """
-    Removes ALL AppNetBlocker-managed firewall rules, restores disabled Store Allow rules,
-    clears the AppNetBlocker hosts blocklist section, and flushes DNS cache.
-    """
+    """Removes ALL AppNetBlocker-managed rules and hosts entries cleanly."""
+    if service_client.is_service_available():
+        resp = service_client.send_command({"cmd": "unblock_all"}, timeout_ms=10000)
+        if resp is not None:
+            return bool(resp.get("ok")), str(resp.get("message") or "All rules cleared.")
+
     try:
-        # 1. Remove managed hosts section cleanly
         if os.path.exists(HOSTS_FILE_PATH):
             try:
                 os.chmod(HOSTS_FILE_PATH, stat.S_IWRITE)
@@ -571,23 +623,35 @@ def unblock_all_managed() -> Tuple[bool, str]:
                     new_content += f"\n{after}\n"
                 with open(HOSTS_FILE_PATH, "w", encoding="utf-8") as f:
                     f.write(new_content)
-
-        # 2. Remove all PowerShell/netsh rules prefixed with RULE_PREFIX and restore disabled Allow rules
-        ps_cleanup = f"""
-        Get-NetFirewallRule | Where-Object {{
-            $_.DisplayName -like '{RULE_PREFIX}*' -or $_.Name -like '{RULE_PREFIX}*'
-        }} | Remove-NetFirewallRule -ErrorAction SilentlyContinue | Out-Null
-
-        Get-NetFirewallRule | Where-Object {{
-            $_.Action -eq 'Allow' -and $_.Enabled -eq $false -and $_.PackageFamilyName
-        }} | Enable-NetFirewallRule -ErrorAction SilentlyContinue | Out-Null
-        """
-        rc, _, err = _run_powershell_cmd(ps_cleanup)
         flush_dns_cache()
 
-        if rc != 0 and any(w in err.lower() for w in ["elevation", "administrator", "access is denied"]):
-            return False, "Administrator elevation required to restore all rules."
+        def _unblock_all_com():
+            fw_mod = _ensure_netfw_typelib()
+            policy = win32com.client.Dispatch("HNetCfg.FwPolicy2")
+            rules_col = policy.Rules
+            to_remove = []
+            for rule in rules_col:
+                rname = (rule.Name or "").strip()
+                if rname.startswith(RULE_PREFIX):
+                    to_remove.append(rname)
+                else:
+                    try:
+                        if int(rule.Action) == _NETFW_ACTION_ALLOW and not bool(rule.Enabled):
+                            if _get_rule_pkg_id(rule, fw_mod):
+                                rule.Enabled = True
+                    except Exception:
+                        pass
+            for rname in to_remove:
+                try:
+                    rules_col.Remove(rname)
+                except Exception:
+                    pass
+
+        _run_in_com(_unblock_all_com)
 
         return True, "All AppNetBlocker rules and host blocks cleared."
     except Exception as e:
-        return False, f"Failed to restore all rules: {e}"
+        err = str(e)
+        if any(w in err.lower() for w in ["access is denied", "-2147024891", "0x80070005"]):
+            return False, "Permission required: Enable Permanent Service or Elevate temporarily."
+        return False, f"Failed to restore all rules: {err}"

@@ -21,13 +21,15 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
-          python -c "import main, ui, scanner, firewall, elevation, themes, updater, settings_manager, legal_content, app_info_meta"
-      - name: Build Windows Executable
-        run: python build.py
+          python -c "import main, ui, scanner, firewall, elevation, service_client, installer_utils, setup_wizard, themes, updater, settings_manager, legal_content, app_info_meta"
+      - name: Build Windows Service, Portable & Setup Executables
+        run: python build.py --skip-pip
       - uses: actions/upload-artifact@v4
         with:
           name: AppNetBlocker-Windows
-          path: dist/AppNetBlocker.exe
+          path: |
+            dist/AppNetBlocker-Setup-*.exe
+            dist/AppNetBlocker-Portable-*.exe
 
   build-android:
     runs-on: ubuntu-latest

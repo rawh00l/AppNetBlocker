@@ -1,6 +1,6 @@
 """
 AppNetBlocker - Persistent Settings Manager
-Stores user preferences (theme, auto-update, tray behavior, last seen version)
+Stores user preferences (theme, auto-update, tray behavior, access mode, last seen version)
 in %APPDATA%\\AppNetBlocker\\settings.json.
 """
 
@@ -22,6 +22,8 @@ class AppSettings:
     confirm_restore_all: bool = True
     last_checked_version: str = ""
     last_seen_version: str = ""
+    permission_mode_chosen: bool = False
+    preferred_access_mode: str = "service"  # "service" | "temporary"
 
 
 def _get_settings_path() -> str:
@@ -50,6 +52,8 @@ def load_settings() -> AppSettings:
             confirm_restore_all=bool(raw.get("confirm_restore_all", defaults.confirm_restore_all)),
             last_checked_version=str(raw.get("last_checked_version", "")),
             last_seen_version=str(raw.get("last_seen_version", "")),
+            permission_mode_chosen=bool(raw.get("permission_mode_chosen", False)),
+            preferred_access_mode=str(raw.get("preferred_access_mode", defaults.preferred_access_mode)),
         )
     except Exception:
         return defaults

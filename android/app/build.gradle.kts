@@ -12,8 +12,8 @@ android {
     applicationId = "com.rawh00l.appnetblocker"
     minSdk = 24
     targetSdk = 36
-    versionCode = 210
-    versionName = "2.1.0"
+    versionCode = 300
+    versionName = "3.0.0"
   }
 
   flavorDimensions += "abi"

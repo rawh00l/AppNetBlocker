@@ -47,6 +47,9 @@ from PyQt6.QtWidgets import (
     QMessageBox,
     QSystemTrayIcon,
     QSizePolicy,
+    QRadioButton,
+    QButtonGroup,
+    QCheckBox,
 )
 from PyQt6.QtGui import (
     QIcon,
@@ -63,6 +66,8 @@ import firewall
 import scanner
 from scanner import AppInfo
 import elevation
+import service_client
+import installer_utils
 import settings_manager
 import themes
 from themes import ThemePalette
@@ -706,6 +711,162 @@ class DocumentDialog(QDialog):
         layout.addLayout(btn_row)
 
 
+class AccessSetupDialog(QDialog):
+    """
+    First-run / permission setup modal allowing the user to choose cleanly between:
+      - Permanent Background Service (1-time UAC, zero UAC on all future launches)
+      - Temporary Session Access (UAC only when elevated for this session)
+    Optionally installs into Program Files and Windows Installed Apps when running portable.
+    """
+
+    def __init__(self, palette: ThemePalette, show_install_option: bool, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Firewall Access Setup")
+        self.setModal(True)
+        self.setMinimumWidth(400)
+        self.setMaximumWidth(430)
+
+        self.setStyleSheet(f"""
+            QDialog {{
+                background-color: {palette.bg_window};
+                color: {palette.text_primary};
+            }}
+            QLabel {{
+                color: {palette.text_primary};
+                background: transparent;
+            }}
+            QFrame#OptionCard {{
+                background-color: {palette.bg_surface};
+                border: 1px solid {palette.border};
+                border-radius: 10px;
+            }}
+            QRadioButton {{
+                color: {palette.text_primary};
+                font-size: 13px;
+                font-weight: 700;
+                spacing: 8px;
+            }}
+            QCheckBox {{
+                color: {palette.text_primary};
+                font-size: 12px;
+                spacing: 8px;
+            }}
+            QPushButton#PrimaryBtn {{
+                background-color: {palette.accent};
+                color: #FFFFFF;
+                border: none;
+                border-radius: 8px;
+                padding: 7px 14px;
+                font-weight: 700;
+                font-size: 12px;
+            }}
+            QPushButton#SecondaryBtn {{
+                background-color: {palette.bg_surface};
+                color: {palette.text_secondary};
+                border: 1px solid {palette.border};
+                border-radius: 8px;
+                padding: 7px 14px;
+                font-weight: 600;
+                font-size: 12px;
+            }}
+        """)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(18, 18, 18, 16)
+        layout.setSpacing(12)
+
+        lbl_title = QLabel("Choose Firewall Access Mode", self)
+        lbl_title.setStyleSheet(f"color: {palette.text_primary}; font-size: 16px; font-weight: 700;")
+        layout.addWidget(lbl_title)
+
+        lbl_sub = QLabel(
+            "AppNetBlocker avoids asking for Administrator permission on every launch. "
+            "Select how you want it to manage Windows Defender Firewall:",
+            self,
+        )
+        lbl_sub.setWordWrap(True)
+        lbl_sub.setStyleSheet(f"color: {palette.text_secondary}; font-size: 11.5px;")
+        layout.addWidget(lbl_sub)
+
+        self.mode_group = QButtonGroup(self)
+
+        # Option 1: Permanent Service
+        card_perm = QFrame(self)
+        card_perm.setObjectName("OptionCard")
+        cp_layout = QVBoxLayout(card_perm)
+        cp_layout.setContentsMargins(12, 10, 12, 10)
+        cp_layout.setSpacing(4)
+        self.rb_permanent = QRadioButton("Permanent Background Service (Recommended)", card_perm)
+        self.rb_permanent.setChecked(True)
+        self.mode_group.addButton(self.rb_permanent, 0)
+        cp_layout.addWidget(self.rb_permanent)
+
+        desc_perm = QLabel(
+            "Grants permission once now to install a tiny silent Windows service. "
+            "All future launches and toggles work instantly with zero UAC popups.",
+            card_perm,
+        )
+        desc_perm.setWordWrap(True)
+        desc_perm.setStyleSheet(f"color: {palette.text_secondary}; font-size: 11px; padding-left: 24px;")
+        cp_layout.addWidget(desc_perm)
+        layout.addWidget(card_perm)
+
+        # Option 2: Temporary Admin
+        card_temp = QFrame(self)
+        card_temp.setObjectName("OptionCard")
+        ct_layout = QVBoxLayout(card_temp)
+        ct_layout.setContentsMargins(12, 10, 12, 10)
+        ct_layout.setSpacing(4)
+        self.rb_temporary = QRadioButton("Temporary Session Access", card_temp)
+        self.mode_group.addButton(self.rb_temporary, 1)
+        ct_layout.addWidget(self.rb_temporary)
+
+        desc_temp = QLabel(
+            "No background service installed. Requests UAC permission only for the "
+            "current session whenever you choose to make firewall changes.",
+            card_temp,
+        )
+        desc_temp.setWordWrap(True)
+        desc_temp.setStyleSheet(f"color: {palette.text_secondary}; font-size: 11px; padding-left: 24px;")
+        ct_layout.addWidget(desc_temp)
+        layout.addWidget(card_temp)
+
+        self.chk_install_system = QCheckBox(
+            "Install to Program Files & Windows Installed Apps",
+            self,
+        )
+        self.chk_install_system.setChecked(show_install_option)
+        self.chk_install_system.setVisible(show_install_option)
+        self.rb_permanent.toggled.connect(
+            lambda checked: self.chk_install_system.setEnabled(checked and show_install_option)
+        )
+        layout.addWidget(self.chk_install_system)
+
+        btn_row = QHBoxLayout()
+        btn_row.addStretch()
+
+        btn_later = QPushButton("Later", self)
+        btn_later.setObjectName("SecondaryBtn")
+        btn_later.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_later.clicked.connect(self.reject)
+        btn_row.addWidget(btn_later)
+
+        btn_apply = QPushButton("Apply & Continue", self)
+        btn_apply.setObjectName("PrimaryBtn")
+        btn_apply.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_apply.clicked.connect(self.accept)
+        btn_row.addWidget(btn_apply)
+        layout.addLayout(btn_row)
+
+    @property
+    def selected_mode(self) -> str:
+        return "service" if self.rb_permanent.isChecked() else "temporary"
+
+    @property
+    def should_install_app(self) -> bool:
+        return self.chk_install_system.isVisible() and self.chk_install_system.isChecked() and self.rb_permanent.isChecked()
+
+
 # ==============================================================================
 # Main Application Window
 # ==============================================================================
@@ -745,8 +906,8 @@ class MainWindow(QMainWindow):
         except Exception:
             pass
 
-        # Show first-time post-update changelog once per version
-        QTimer.singleShot(450, self._show_whats_new_if_updated)
+        # Startup prompts (1st-run access choice + post-update What's New)
+        QTimer.singleShot(450, self._run_startup_prompts)
 
         # Silent update check on startup if enabled
         if self.settings.auto_check_updates:
@@ -756,6 +917,14 @@ class MainWindow(QMainWindow):
         if self.settings.theme == "system":
             self.palette = themes.get_theme("system")
             self._apply_theme(self.palette)
+
+    def _run_startup_prompts(self):
+        if (
+            not self.settings.permission_mode_chosen
+            and service_client.get_access_mode() == "standard"
+        ):
+            self._prompt_access_setup(is_first_run=True)
+        self._show_whats_new_if_updated()
 
     def _show_whats_new_if_updated(self):
         if self.settings.last_seen_version != APP_VERSION:
@@ -875,13 +1044,7 @@ class MainWindow(QMainWindow):
         title_col.addWidget(self.subtitle_label)
         header_layout.addLayout(title_col, stretch=1)
 
-        is_elevated = elevation.is_admin()
-        self.badge_admin = QLabel("Admin" if is_elevated else "Standard", container)
-        self.badge_admin.setToolTip(
-            "Elevated administrator privileges active"
-            if is_elevated
-            else "Running without admin rights. Toggling will prompt UAC."
-        )
+        self.badge_admin = QLabel("Standard", container)
         header_layout.addWidget(self.badge_admin)
 
         self.btn_add = VectorIconButton("plus", self.palette, container)
@@ -901,21 +1064,28 @@ class MainWindow(QMainWindow):
 
         layout.addLayout(header_layout)
 
-        # 2. Non-admin warning banner
-        self.banner_admin = None
-        if not is_elevated:
-            self.banner_admin = QFrame(container)
-            banner_layout = QHBoxLayout(self.banner_admin)
-            banner_layout.setContentsMargins(10, 6, 10, 6)
+        # 2. Standard-mode access prompt banner (toggled dynamically)
+        self.banner_admin = QFrame(container)
+        banner_layout = QHBoxLayout(self.banner_admin)
+        banner_layout.setContentsMargins(10, 6, 10, 6)
+        banner_layout.setSpacing(6)
 
-            self.lbl_banner = QLabel("Administrator elevation is required to modify firewall rules.", self.banner_admin)
-            banner_layout.addWidget(self.lbl_banner, stretch=1)
+        self.lbl_banner = QLabel(
+            "Choose Permanent Service (no UAC) or Temp Admin to modify rules.",
+            self.banner_admin,
+        )
+        banner_layout.addWidget(self.lbl_banner, stretch=1)
 
-            self.btn_elevate = QPushButton("Elevate", self.banner_admin)
-            self.btn_elevate.setCursor(Qt.CursorShape.PointingHandCursor)
-            self.btn_elevate.clicked.connect(lambda: elevation.elevate_and_relaunch())
-            banner_layout.addWidget(self.btn_elevate)
-            layout.addWidget(self.banner_admin)
+        self.btn_setup_perm = QPushButton("Permanent", self.banner_admin)
+        self.btn_setup_perm.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_setup_perm.clicked.connect(self._enable_permanent_service)
+        banner_layout.addWidget(self.btn_setup_perm)
+
+        self.btn_elevate = QPushButton("Temp Admin", self.banner_admin)
+        self.btn_elevate.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_elevate.clicked.connect(lambda: elevation.elevate_and_relaunch("--temporary-admin"))
+        banner_layout.addWidget(self.btn_elevate)
+        layout.addWidget(self.banner_admin)
 
         # 3. Update available banner (hidden by default)
         self.banner_update = QFrame(container)
@@ -1115,7 +1285,40 @@ class MainWindow(QMainWindow):
 
         body_layout.addWidget(self.prefs_card)
 
-        # --- Section 3: Firewall Safety Controls ---
+        # --- Section 3: Access Mode & Installation ---
+        self.lbl_sec_access = QLabel("ACCESS & INSTALLATION", body)
+        body_layout.addWidget(self.lbl_sec_access)
+
+        self.access_card = QFrame(body)
+        self.access_card.setObjectName("SettingsGroup")
+        ac_layout = QVBoxLayout(self.access_card)
+        ac_layout.setContentsMargins(14, 12, 14, 12)
+        ac_layout.setSpacing(8)
+
+        self.lbl_access_status = QLabel("Checking access mode...", self.access_card)
+        self.lbl_access_sub = QLabel("", self.access_card)
+        self.lbl_access_sub.setWordWrap(True)
+        ac_layout.addWidget(self.lbl_access_status)
+        ac_layout.addWidget(self.lbl_access_sub)
+
+        self.btn_toggle_service = QPushButton("Enable Permanent Background Service", self.access_card)
+        self.btn_toggle_service.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_toggle_service.clicked.connect(self._on_toggle_service_clicked)
+        ac_layout.addWidget(self.btn_toggle_service)
+
+        self.btn_temp_admin_settings = QPushButton("Relaunch with Temporary Session Admin", self.access_card)
+        self.btn_temp_admin_settings.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_temp_admin_settings.clicked.connect(lambda: elevation.elevate_and_relaunch("--temporary-admin"))
+        ac_layout.addWidget(self.btn_temp_admin_settings)
+
+        self.btn_install_system = QPushButton("Install to Program Files & Installed Apps", self.access_card)
+        self.btn_install_system.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_install_system.clicked.connect(self._on_install_or_uninstall_clicked)
+        ac_layout.addWidget(self.btn_install_system)
+
+        body_layout.addWidget(self.access_card)
+
+        # --- Section 4: Firewall Safety Controls ---
         self.lbl_sec_safety = QLabel("FIREWALL & SYSTEM", body)
         body_layout.addWidget(self.lbl_sec_safety)
 
@@ -1232,45 +1435,41 @@ class MainWindow(QMainWindow):
             }}
         """)
 
-        is_elevated = elevation.is_admin()
-        b_col = p.green if is_elevated else p.amber
-        b_bg = "rgba(52, 199, 89, 0.12)" if is_elevated else "rgba(255, 159, 10, 0.12)"
-        b_bd = "rgba(52, 199, 89, 0.28)" if is_elevated else "rgba(255, 159, 10, 0.28)"
-        self.badge_admin.setStyleSheet(f"""
-            QLabel {{
-                color: {b_col};
-                background: {b_bg};
-                border: 1px solid {b_bd};
-                border-radius: 9px;
-                padding: 2px 7px;
-                font-size: 9.5px;
-                font-weight: 700;
-            }}
-        """)
+        self._refresh_access_ui(p)
 
         for btn in [self.btn_add, self.btn_refresh, self.btn_settings, self.btn_back]:
             btn.set_palette(p)
 
-        if self.banner_admin:
-            self.banner_admin.setStyleSheet(f"""
-                QFrame {{
-                    background-color: rgba(255, 159, 10, 0.08);
-                    border: 1px solid rgba(255, 159, 10, 0.22);
-                    border-radius: 9px;
-                }}
-            """)
-            self.lbl_banner.setStyleSheet(f"color: {p.amber}; font-size: 11px; font-weight: 500;")
-            self.btn_elevate.setStyleSheet(f"""
-                QPushButton {{
-                    background-color: {p.amber};
-                    color: #121214;
-                    border: none;
-                    border-radius: 6px;
-                    font-size: 10.5px;
-                    font-weight: 700;
-                    padding: 3px 9px;
-                }}
-            """)
+        self.banner_admin.setStyleSheet(f"""
+            QFrame {{
+                background-color: rgba(255, 159, 10, 0.08);
+                border: 1px solid rgba(255, 159, 10, 0.22);
+                border-radius: 9px;
+            }}
+        """)
+        self.lbl_banner.setStyleSheet(f"color: {p.amber}; font-size: 11px; font-weight: 500;")
+        self.btn_setup_perm.setStyleSheet(f"""
+            QPushButton {{
+                background-color: {p.accent};
+                color: #FFFFFF;
+                border: none;
+                border-radius: 6px;
+                font-size: 10.5px;
+                font-weight: 700;
+                padding: 3px 9px;
+            }}
+        """)
+        self.btn_elevate.setStyleSheet(f"""
+            QPushButton {{
+                background-color: {p.amber};
+                color: #121214;
+                border: none;
+                border-radius: 6px;
+                font-size: 10.5px;
+                font-weight: 700;
+                padding: 3px 9px;
+            }}
+        """)
 
         self.banner_update.setStyleSheet(f"""
             QFrame {{
@@ -1328,7 +1527,7 @@ class MainWindow(QMainWindow):
 
         # Settings Section labels
         sec_style = f"color: {p.text_secondary}; font-size: 10.5px; font-weight: 700; letter-spacing: 0.7px; padding-left: 2px;"
-        for sl in [self.lbl_sec_theme, self.lbl_sec_prefs, self.lbl_sec_safety, self.lbl_sec_legal]:
+        for sl in [self.lbl_sec_theme, self.lbl_sec_prefs, self.lbl_sec_access, self.lbl_sec_safety, self.lbl_sec_legal]:
             sl.setStyleSheet(sec_style)
 
         for k, tb in self.theme_buttons.items():
@@ -1336,9 +1535,9 @@ class MainWindow(QMainWindow):
 
         row_title_style = f"color: {p.text_primary}; font-size: 13px; font-weight: 600;"
         row_sub_style = f"color: {p.text_secondary}; font-size: 11px;"
-        for lt in [self.lbl_auto_up, self.lbl_tray, self.lbl_up_status_title]:
+        for lt in [self.lbl_auto_up, self.lbl_tray, self.lbl_up_status_title, self.lbl_access_status]:
             lt.setStyleSheet(row_title_style)
-        for ls in [self.lbl_auto_up_sub, self.lbl_tray_sub, self.lbl_up_status_sub]:
+        for ls in [self.lbl_auto_up_sub, self.lbl_tray_sub, self.lbl_up_status_sub, self.lbl_access_sub]:
             ls.setStyleSheet(row_sub_style)
 
         self.sw_auto_update.set_palette(p)
@@ -1361,6 +1560,9 @@ class MainWindow(QMainWindow):
         self.btn_check_update.setStyleSheet(secondary_btn)
         self.btn_view_release.setStyleSheet(secondary_btn)
         self.btn_open_wf.setStyleSheet(secondary_btn)
+        self.btn_toggle_service.setStyleSheet(secondary_btn)
+        self.btn_temp_admin_settings.setStyleSheet(secondary_btn)
+        self.btn_install_system.setStyleSheet(secondary_btn)
 
         self.btn_download_update.setStyleSheet(f"""
             QPushButton {{
@@ -1446,6 +1648,151 @@ class MainWindow(QMainWindow):
         """)
         self.toast_label.show()
         self._toast_timer.start(duration_ms)
+
+    # --------------------------------------------------------------------------
+    # Access Mode & System Installation Handlers
+    # --------------------------------------------------------------------------
+    def _refresh_access_ui(self, p: Optional[ThemePalette] = None):
+        p = p or self.palette
+        mode = service_client.get_access_mode()
+        is_installed = installer_utils.is_app_installed_in_system()
+        is_frozen = getattr(sys, "frozen", False)
+
+        if mode == "service":
+            badge_text = "Service"
+            badge_tip = "Permanent Windows background service active (zero UAC prompts)"
+            b_col = p.green
+            b_bg = "rgba(52, 199, 89, 0.12)"
+            b_bd = "rgba(52, 199, 89, 0.28)"
+            self.banner_admin.hide()
+            self.lbl_access_status.setText("Permanent Service Active (No UAC)")
+            self.btn_toggle_service.setText("Remove Permanent Background Service")
+            self.btn_temp_admin_settings.hide()
+        elif mode == "admin":
+            badge_text = "Temp Admin"
+            badge_tip = "Temporary Administrator session active. Enable Background Service for zero-UAC launches."
+            b_col = p.green
+            b_bg = "rgba(52, 199, 89, 0.12)"
+            b_bd = "rgba(52, 199, 89, 0.28)"
+            self.banner_admin.hide()
+            self.lbl_access_status.setText("Temporary Session Admin Active")
+            self.btn_toggle_service.setText("Switch to Permanent Service (No UAC)")
+            self.btn_temp_admin_settings.hide()
+        else:
+            badge_text = "Standard"
+            badge_tip = "Standard mode. Enable Permanent Service or Temp Admin to modify rules."
+            b_col = p.amber
+            b_bg = "rgba(255, 159, 10, 0.12)"
+            b_bd = "rgba(255, 159, 10, 0.28)"
+            self.banner_admin.show()
+            self.lbl_access_status.setText("Standard Mode (No Privileges)")
+            self.btn_toggle_service.setText("Enable Permanent Background Service (No UAC)")
+            self.btn_temp_admin_settings.show()
+
+        install_state = (
+            "Installed in Program Files & Windows Settings."
+            if is_installed
+            else "Running in portable mode (not registered in Windows Installed Apps)."
+        )
+        self.lbl_access_sub.setText(install_state)
+
+        if is_installed:
+            self.btn_install_system.setText("Uninstall AppNetBlocker from PC")
+            self.btn_install_system.show()
+        elif is_frozen:
+            self.btn_install_system.setText("Install to Program Files & Installed Apps")
+            self.btn_install_system.show()
+        else:
+            self.btn_install_system.hide()
+
+        self.badge_admin.setText(badge_text)
+        self.badge_admin.setToolTip(badge_tip)
+        self.badge_admin.setStyleSheet(f"""
+            QLabel {{
+                color: {b_col};
+                background: {b_bg};
+                border: 1px solid {b_bd};
+                border-radius: 9px;
+                padding: 2px 7px;
+                font-size: 9.5px;
+                font-weight: 700;
+            }}
+        """)
+
+    def _enable_permanent_service(self):
+        if elevation.is_admin():
+            ok, msg = service_client.install_and_start_service()
+        else:
+            ok = elevation.run_elevated_action("--install-service", wait=True)
+            msg = (
+                "Permanent background service enabled. No more UAC prompts!"
+                if ok
+                else "Service setup was cancelled or failed."
+            )
+        self.settings.permission_mode_chosen = True
+        if ok:
+            self.settings.preferred_access_mode = "service"
+        settings_manager.save_settings(self.settings)
+        self._refresh_access_ui()
+        self.show_toast(msg, kind="success" if ok else "error")
+
+    def _remove_permanent_service(self):
+        if elevation.is_admin():
+            ok, msg = service_client.stop_and_remove_service()
+        else:
+            ok = elevation.run_elevated_action("--remove-service", wait=True)
+            msg = "Background service removed." if ok else "Service removal was cancelled."
+        if ok:
+            self.settings.preferred_access_mode = "temporary"
+            settings_manager.save_settings(self.settings)
+        self._refresh_access_ui()
+        self.show_toast(msg, kind="success" if ok else "error")
+
+    def _on_toggle_service_clicked(self):
+        if service_client.is_service_available() or service_client.is_service_installed():
+            self._remove_permanent_service()
+        else:
+            self._enable_permanent_service()
+
+    def _on_install_or_uninstall_clicked(self):
+        if installer_utils.is_app_installed_in_system():
+            ok = elevation.run_elevated_action("--uninstall", wait=False)
+            if ok:
+                QApplication.quit()
+        else:
+            ok = elevation.run_elevated_action("--install-app-perm", wait=True)
+            self._refresh_access_ui()
+            if ok:
+                self.show_toast("Installed cleanly to Program Files & Windows Settings.", kind="success")
+            else:
+                self.show_toast("Installation was cancelled or failed.", kind="error")
+
+    def _prompt_access_setup(self, is_first_run: bool = False):
+        can_offer_install = getattr(sys, "frozen", False) and not installer_utils.is_app_installed_in_system()
+        dlg = AccessSetupDialog(self.palette, show_install_option=can_offer_install, parent=self)
+        res = dlg.exec()
+
+        self.settings.permission_mode_chosen = True
+        if res != QDialog.DialogCode.Accepted:
+            settings_manager.save_settings(self.settings)
+            return
+
+        if dlg.selected_mode == "service":
+            if dlg.should_install_app:
+                self.settings.preferred_access_mode = "service"
+                settings_manager.save_settings(self.settings)
+                ok = elevation.run_elevated_action("--install-app-perm", wait=True)
+                self._refresh_access_ui()
+                if ok:
+                    self.show_toast("Installed permanently with zero-UAC service.", kind="success")
+                elif not is_first_run:
+                    self.show_toast("Permanent setup cancelled.", kind="error")
+            else:
+                self._enable_permanent_service()
+        else:
+            self.settings.preferred_access_mode = "temporary"
+            settings_manager.save_settings(self.settings)
+            elevation.elevate_and_relaunch("--temporary-admin")
 
     # --------------------------------------------------------------------------
     # Preferences, Updates & Legal Handlers
@@ -1693,8 +2040,9 @@ class MainWindow(QMainWindow):
             card.revert_toggle(is_blocked=not target_blocked)
             self._update_counts()
             self.show_toast(msg, kind="error")
-            if "elevation" in msg.lower() or "administrator" in msg.lower():
-                elevation.elevate_and_relaunch()
+            err_l = msg.lower()
+            if any(tok in err_l for tok in ("elevation", "administrator", "service", "denied")):
+                self._prompt_access_setup(is_first_run=False)
         elif success and card:
             state_txt = "blocked" if target_blocked else "restored"
             self.show_toast(f"{card.app_info.name} internet {state_txt}.", kind="success")

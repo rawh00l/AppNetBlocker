@@ -2,6 +2,13 @@
 
 All versions remain archived on [GitHub Releases](https://github.com/rawh00l/AppNetBlocker/releases).
 
+## [3.0.0] - 2026-12-14
+### Added & Changed (Windows Standard Upgrade)
+- **Zero UAC on Launch (`AppNetBlockerSvc`)**: Built a lightweight native .NET 4.x Windows Background Service communicating over a local Named Pipe (`\\.\pipe\AppNetBlockerService`). Once granted 1-time permission, future app launches and firewall toggles require zero UAC prompts.
+- **1st-Run Access Setup**: Lets users choose cleanly on initial launch or installation between **Permanent Background Service (Recommended)** and **Temporary Session Access**.
+- **Zero PowerShell & Zero Console Popups**: Rewrote app scanning and firewall enforcement in 100% pure Windows COM (`Shell.Application`, `HNetCfg.FwPolicy2`, `INetFwRule3`, WMI) and Win32 APIs (`DnsFlushResolverCache`, `TerminateProcess`).
+- **Proper Windows Setup & Installed Apps Registration**: Added `AppNetBlocker-Setup-v3.0.0.exe` (`setup_wizard.py` + `installer_utils.py`) that installs to `C:\Program Files\AppNetBlocker`, registers inside **Windows Settings → Apps → Installed Apps** with icon and working uninstaller, and creates Start Menu/Desktop shortcuts.
+
 ## [2.1.0] - 2026-12-03
 ### Added
 - **System Theme Option**: Both Windows and Android now include a `System` theme option that automatically follows OS Light/Dark appearance.

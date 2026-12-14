@@ -16,10 +16,10 @@ from ctypes import wintypes
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from typing import List, Dict, Optional, Tuple, Set
-import subprocess
 
-# Attempt to import win32com for .lnk resolution
+# Attempt to import win32com / pythoncom for .lnk & shell:AppsFolder resolution
 try:
+    import pythoncom
     import win32com.client
     HAS_WIN32COM = True
 except ImportError:
@@ -537,23 +537,39 @@ def _scan_uwp_store_packages() -> List[AppInfo]:
     return results
 
 
-def _scan_start_apps_powershell() -> List[Dict[str, str]]:
+def _scan_start_apps_com() -> List[Dict[str, str]]:
     """
-    Queries Get-StartApps to retrieve the exact human-friendly application names
-    as presented in the Windows Start Menu.
+    Queries Windows shell:AppsFolder directly via Shell.Application COM
+    to retrieve human-friendly Start Menu & Store application names
+    with ZERO subprocesses and ZERO PowerShell windows.
     """
     results: List[Dict[str, str]] = []
-    cmd = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "Get-StartApps | ConvertTo-Json"]
+    if not HAS_WIN32COM:
+        return results
+
+    co_init = False
     try:
-        out = subprocess.run(cmd, capture_output=True, text=True, check=False).stdout
-        if out:
-            data = json.loads(out)
-            if isinstance(data, list):
-                results = data
-            elif isinstance(data, dict):
-                results = [data]
+        pythoncom.CoInitialize()
+        co_init = True
+        shell = win32com.client.Dispatch("Shell.Application")
+        ns = shell.NameSpace("shell:AppsFolder")
+        if ns is not None:
+            for item in ns.Items():
+                try:
+                    name = (item.Name or "").strip()
+                    app_id = (item.Path or "").strip()
+                    if name and app_id:
+                        results.append({"Name": name, "AppID": app_id})
+                except Exception:
+                    continue
     except Exception:
         pass
+    finally:
+        if co_init:
+            try:
+                pythoncom.CoUninitialize()
+            except Exception:
+                pass
     return results
 
 
@@ -568,32 +584,47 @@ def _scan_start_menu_shortcuts() -> List[Tuple[str, str, str]]:
         os.path.expandvars(r"%ProgramData%\Microsoft\Windows\Start Menu\Programs"),
     ]
 
+    co_init = False
     try:
+        pythoncom.CoInitialize()
+        co_init = True
         shell = win32com.client.Dispatch("WScript.Shell")
     except Exception:
+        if co_init:
+            try:
+                pythoncom.CoUninitialize()
+            except Exception:
+                pass
         return results
 
-    for mdir in menu_directories:
-        if not os.path.exists(mdir):
-            continue
-        for root, _, files in os.walk(mdir):
-            for file in files:
-                if not file.lower().endswith(".lnk"):
-                    continue
+    try:
+        for mdir in menu_directories:
+            if not os.path.exists(mdir):
+                continue
+            for root, _, files in os.walk(mdir):
+                for file in files:
+                    if not file.lower().endswith(".lnk"):
+                        continue
 
-                display_name = file[:-4].strip()
-                if is_ignored_executable("", display_name):
-                    continue
+                    display_name = file[:-4].strip()
+                    if is_ignored_executable("", display_name):
+                        continue
 
-                shortcut_path = os.path.join(root, file)
-                try:
-                    shortcut = shell.CreateShortcut(shortcut_path)
-                    target = clean_target_path(shortcut.TargetPath)
-                    if target and not is_ignored_executable(os.path.basename(target), display_name):
-                        icon_loc = clean_target_path(shortcut.IconLocation) if shortcut.IconLocation else ""
-                        results.append((clean_app_display_name(display_name), target, icon_loc or target))
-                except Exception:
-                    continue
+                    shortcut_path = os.path.join(root, file)
+                    try:
+                        shortcut = shell.CreateShortcut(shortcut_path)
+                        target = clean_target_path(shortcut.TargetPath)
+                        if target and not is_ignored_executable(os.path.basename(target), display_name):
+                            icon_loc = clean_target_path(shortcut.IconLocation) if shortcut.IconLocation else ""
+                            results.append((clean_app_display_name(display_name), target, icon_loc or target))
+                    except Exception:
+                        continue
+    finally:
+        if co_init:
+            try:
+                pythoncom.CoUninitialize()
+            except Exception:
+                pass
 
     return results
 
@@ -675,8 +706,8 @@ def discover_installed_apps(sync_firewall_data: Optional[Dict] = None) -> List[A
     for app in uwp_apps:
         apps_by_id[app.id] = app
 
-    # 2. Second Pass: Get-StartApps for official Start Menu friendly names
-    start_apps_raw = _scan_start_apps_powershell()
+    # 2. Second Pass: Windows shell:AppsFolder COM for official Start Menu friendly names
+    start_apps_raw = _scan_start_apps_com()
     for item in start_apps_raw:
         raw_name = item.get("Name", "")
         app_id = item.get("AppID", "")
@@ -776,10 +807,12 @@ def discover_installed_apps(sync_firewall_data: Optional[Dict] = None) -> List[A
                 source="Registry",
             )
 
-    # Filter out empty or duplicate entries
+    # Filter out empty, self, or duplicate entries
     deduped: Dict[str, AppInfo] = {}
     for app in apps_by_id.values():
         key = app.name.lower()
+        if "appnetblocker" in key:
+            continue
         if key in deduped:
             existing = deduped[key]
             # Merge domains and companion exes
@@ -801,12 +834,17 @@ def discover_installed_apps(sync_firewall_data: Optional[Dict] = None) -> List[A
         blocked_hashes = sync_firewall_data.get("blocked_hashes", set())
         blocked_paths = sync_firewall_data.get("blocked_paths", set())
         disabled_pkgs = sync_firewall_data.get("disabled_pkgs", set())
+        disabled_sids = sync_firewall_data.get("disabled_sids", set())
 
         for app in deduped.values():
             app_hash = firewall.get_app_hash(app.id)
             is_blocked = app_hash in blocked_hashes
             if not is_blocked and app.package_family:
                 is_blocked = app.package_family.lower() in disabled_pkgs
+                if not is_blocked and disabled_sids:
+                    sid = firewall.derive_package_sid(app.package_family)
+                    if sid and sid.lower() in disabled_sids:
+                        is_blocked = True
             if not is_blocked and app.exe_path:
                 norm_p = os.path.normcase(os.path.abspath(app.exe_path))
                 is_blocked = norm_p in blocked_paths

@@ -4,12 +4,9 @@ object LegalDocs {
     fun whatsNewText(version: String, buildVariant: String): String = """
 What's New in ANB v$version (${buildVariant.uppercase()} Build)
 
-• System Theme Option: Added "System" theme mode that automatically matches Android's system Dark/Light appearance.
-• First-Run Update Notes: Automatically highlights what changed each time you update to a new release.
-• Universal & ARM-Only Releases:
-  - Universal APK supports Android 7.0+ (old 32-bit ARM phones, modern 64-bit ARM phones, and x86/x86_64 emulators).
-  - ARM-Only APK is a leaner build specifically for ARM smartphones.
-• Smart Update Matching: In-app update checker automatically selects the matching APK variant for your device.
+• Cross-Platform v3.0.0 Alignment: Synced with Windows v3.0.0 release (Zero-UAC service architecture, native Windows installer, and silent COM automation).
+• System Theme & Auto-Updater: Full System Light/Dark auto-matching with smart Universal vs ARM APK release matching.
+• Local Rootless Blocking: Uses native Android VpnService completely on-device with zero remote servers or telemetry.
     """.trimIndent()
 
     fun aboutText(version: String, buildVariant: String): String = """
